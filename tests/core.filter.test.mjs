@@ -6,13 +6,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-// ── 复刻 Widget.cs 的默认筛选逻辑 ──
+// ── 复刻 Widget.cs 的默认筛选逻辑（用户最终确认：
+//    只有需处理>0 时筛卡住，否则全部；不再「否则完成>0 筛完成」）──
 function initDefaultFilter(summary) {
   const set = new Set()
   const blocked = summary?.blocked ?? 0
-  const done = summary?.done ?? 0
   if (blocked > 0) set.add('blocked')
-  else if (done > 0) set.add('done')
   return set
 }
 
@@ -52,9 +51,9 @@ test('FLT-1 需处理>0 → 默认选需处理', () => {
   assert.deepEqual([...set], ['blocked'])
 })
 
-test('FLT-2 需处理=0 完成>0 → 默认选完成', () => {
+test('FLT-2 需处理=0 完成>0 → 显示全部（不再筛完成）', () => {
   const set = initDefaultFilter({ blocked: 0, done: 3, running: 1 })
-  assert.deepEqual([...set], ['done'])
+  assert.equal(set.size, 0, '需处理=0 → 空集合（全部），不再选完成')
 })
 
 test('FLT-3 需处理=0 完成=0 → 空集合（显示全部）', () => {

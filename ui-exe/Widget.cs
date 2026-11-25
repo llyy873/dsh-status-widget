@@ -905,9 +905,10 @@ namespace StatusWidget
         private void InitDefaultFilter()
         {
             _stateFilter.Clear();
+            // ⚠ 用户最终确认：只有存在卡住任务时才自动筛卡住；否则显示全部。
+            //   （之前的「否则完成>0 筛完成」已删除）
             if (_snapshot != null && _snapshot.Blocked > 0) _stateFilter.Add("blocked");
-            else if (_snapshot != null && _snapshot.Done > 0) _stateFilter.Add("done");
-            // 都为 0 → 空集合（全部）
+            // 否则空集合 = 显示全部
         }
 
         /// <summary>
@@ -1121,21 +1122,21 @@ namespace StatusWidget
             try
             {
                 string cmdPath = Path.Combine(_dataDir, "command.json");
-                CommandWriter.Write(cmdPath, sessionId);
 
-                // 唤 DSH 到前台（解除渲染节流）
-                try
+                // ① 先激活 DSH 窗口（替代无效的 dsh://open）
+                //    最小化时页面被节流，激活后定时器恢复，命令才会被及时消费。
+                bool activated = Interact.ActivateDsh();
+                if (activated)
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "dsh://open",
-                        UseShellExecute = true,
-                    });
+                    Thread.Sleep(300);   // 等页面恢复
                 }
-                catch
-                {
-                    // 唤不起来也不影响命令写入
-                }
+
+                // ② 写命令
+                CommandWriter.Write(cmdPath, sessionId);
+                LogMsg("[widget] 跳转 pid 激活=" + activated + " session=" + sessionId);
+
+                // ③ 启动 ack 重试：5 秒内 command.json 还在（没被 ack）就重写，最多 3 次
+                StartAckRetry(cmdPath, sessionId, 1);
 
                 Collapse();
             }
@@ -1143,6 +1144,48 @@ namespace StatusWidget
             {
                 LogMsg("[widget] 跳转失败：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// ack 重试：写命令后若 5 秒内没被消费（command.json 仍在且 seq 未变），重写一次。
+        ///
+        /// ⚠ 只在展开态收起后后台跑，不阻塞 UI。
+        /// ⚠ CommandWriter 每次写会递增 seq；如果被 ack，宿主会删/更新 command.json。
+        ///
+        /// @param cmdPath command.json 路径
+        /// @param sessionId 会话 id
+        /// @param attempt 当前第几次（从 1 开始）
+        /// </summary>
+        private void StartAckRetry(string cmdPath, string sessionId, int attempt)
+        {
+            if (attempt > 3) return;
+
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+            t.Interval = 5000;
+            t.Tick += (s2, e2) =>
+            {
+                t.Stop();
+                t.Dispose();
+                try
+                {
+                    // command.json 还在 → 说明没被消费 → 重写
+                    if (File.Exists(cmdPath))
+                    {
+                        CommandWriter.Write(cmdPath, sessionId);
+                        LogMsg("[widget] ack 重试 第" + attempt + "次");
+                        StartAckRetry(cmdPath, sessionId, attempt + 1);
+                    }
+                    else
+                    {
+                        LogMsg("[widget] ack 已消费（第" + attempt + "次检查）");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogMsg("[widget] ack 重试失败：" + ex.Message);
+                }
+            };
+            t.Start();
         }
 
         // ══ 位置 ══════════════════════════════════════════════

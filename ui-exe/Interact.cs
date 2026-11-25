@@ -5,7 +5,9 @@
 //       将来填实现时只改 DetectEdge，Widget.cs 的拖动逻辑不用动。
 
 using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace StatusWidget
@@ -140,6 +142,61 @@ namespace StatusWidget
         public static void OnMouseLeave(Form owner)
         {
             // v1: 不做
+        }
+
+        // ══ DSH 窗口激活（跳转时用）══════════════════════════════
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        /// <summary>SW_RESTORE</summary>
+        private const int SW_RESTORE = 9;
+
+        /// <summary>
+        /// 激活 DSH 主窗口（最小化/不在前台时唤到前台）。
+        ///
+        /// ⚠ 为什么需要：DSH 最小化时 WebView 会节流定时器，
+        ///   client 的 pollOnce 可能 1 分钟才跑一次，命令没人消费 → 跳转失效。
+        ///   激活窗口 → 页面可见 → 定时器恢复 → 命令被及时消费。
+        ///
+        /// ⚠ 找窗口：进程名 "DeepSeek Harness"，取有主窗口句柄的那个
+        ///   （同名进程有多个，子进程 MainWindowHandle 为 0，自动跳过）。
+        ///
+        /// @returns 是否成功激活
+        /// </summary>
+        public static bool ActivateDsh()
+        {
+            try
+            {
+                Process[] all = Process.GetProcessesByName("DeepSeek Harness");
+                foreach (Process p in all)
+                {
+                    IntPtr h = p.MainWindowHandle;
+                    if (h == IntPtr.Zero) continue;   // 子进程跳过
+
+                    if (IsIconic(h))
+                    {
+                        ShowWindow(h, SW_RESTORE);    // 最小化 → 恢复
+                    }
+                    BringWindowToTop(h);
+                    SetForegroundWindow(h);
+                    return true;
+                }
+            }
+            catch
+            {
+                // 激活失败不影响后续写命令
+            }
+            return false;
         }
     }
 }

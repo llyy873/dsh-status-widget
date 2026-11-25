@@ -501,6 +501,10 @@ namespace StatusWidget
                 // ── 工作区行 ──
                 if (flat >= scrollOffset)
                 {
+                    // ⚠ 工作区行也要受可见行数限制：工作区多时否则会画到窗口外
+                    //   （被 Region 裁掉看不到，但白费 GDI 绘制）
+                    if (drawnRows >= visibleRows) { flat += 1; continue; }
+
                     var wsRect = new Rectangle(bounds.X + padding, y, bounds.Width - padding * 2, rowHeight);
                     int visibleIndex = flat - scrollOffset;
 

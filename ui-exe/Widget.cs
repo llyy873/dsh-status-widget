@@ -70,6 +70,15 @@ namespace StatusWidget
         /// <summary>是否已记过展开前的位置。</summary>
         private bool _hasCollapsedRect = false;
 
+        /// <summary>
+        /// 展开态是否被拖动过。
+        ///
+        /// ⚠ 用户要求「展开态也允许拖动，拖动后更新位置」：
+        ///   如果在展开态拖过，收起时要回到**拖动后的左上角**，
+        ///   而不是弹回展开前的位置（否则拖动等于白拖）。
+        /// </summary>
+        private bool _expandedDragged = false;
+
         private int _hoverIndex = -1;
         private long _lastSnapshotAt = 0;
         private long _settingsMtime = 0;
@@ -425,8 +434,13 @@ namespace StatusWidget
         {
             try
             {
-                uint n = GetGuiResources(Process.GetCurrentProcess().Handle, 0);
-                return (int)n;
+                // ⚠ 用 using：Process.GetCurrentProcess() 会打开进程句柄，
+                //   不 Dispose 只能等 GC 回收（长时间跑会短时堆积）。
+                using (Process proc = Process.GetCurrentProcess())
+                {
+                    uint n = GetGuiResources(proc.Handle, 0);
+                    return (int)n;
+                }
             }
             catch { return 0; }
         }
@@ -445,8 +459,13 @@ namespace StatusWidget
                 if (now - _startedAtMs < _appearance.MemWarmupMs) return;
 
                 Process proc = Process.GetCurrentProcess();
-                double privateMb = proc.PrivateMemorySize64 / 1024.0 / 1024.0;
-                int handles = proc.HandleCount;
+                double privateMb;
+                int handles;
+                using (proc)
+                {
+                    privateMb = proc.PrivateMemorySize64 / 1024.0 / 1024.0;
+                    handles = proc.HandleCount;
+                }
                 int gdi = GetGdiCount();
 
                 double mult = Math.Max(1.01, _appearance.MemMultiplier);
@@ -827,12 +846,32 @@ namespace StatusWidget
                 {
                     _settingsMtime = mtime;
                     Appearance nextSettings = JsonReader.ReadAppearance(settingsPath);
+
+                    // ⚠ 所有「间隔类」配置都要同步到对应 Timer，
+                    //   否则改了 settings 里的 checkMs 却要重启才生效（真实 bug）。
                     bool pollChanged = nextSettings.PollMs != _appearance.PollMs;
+                    bool memChanged = nextSettings.MemCheckMs != _appearance.MemCheckMs;
+                    bool powerChanged = nextSettings.FullscreenCheckMs != _appearance.FullscreenCheckMs;
+                    bool animChanged = nextSettings.ExpandAnimMs != _appearance.ExpandAnimMs;
+
                     _appearance = nextSettings;
+
                     if (pollChanged)
                     {
                         // 性能机制 3：轮询频率可变
                         _pollTimer.Interval = Math.Max(200, _appearance.PollMs);
+                    }
+                    if (memChanged)
+                    {
+                        try { _memTimer.Interval = Math.Max(1000, _appearance.MemCheckMs); } catch { }
+                    }
+                    if (powerChanged)
+                    {
+                        try { _powerTimer.Interval = Math.Max(500, _appearance.FullscreenCheckMs); } catch { }
+                    }
+                    if (animChanged)
+                    {
+                        // 动画时长在 AnimateTo 里每次读，不需要改 Interval
                     }
                     RebuildTheme();
                 }
@@ -1316,6 +1355,9 @@ namespace StatusWidget
 
             if (wasDragging)
             {
+                // ⚠ 展开态拖动过 → 记下来，收起时用它决定位置
+                if (_expanded) _expandedDragged = true;
+
                 // ⚠ 拖动结束 → 尝试贴边吸附（spec：拖到边缘松手即吸附）
                 TrySnapToEdge();
                 SavePosition();
@@ -1759,7 +1801,7 @@ namespace StatusWidget
             _scrollOffset = 0;
             _hoverIndex = -1;
 
-            ResizeForCurrentLevel();
+            ResizeForCurrentLevel(reposition: true);
             LogMsg("[widget] 展开 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");
         }
 
@@ -1804,13 +1846,15 @@ namespace StatusWidget
         }
 
         /// <summary>
-        /// 按当前状态算窗口尺寸 + 位置（展开态）。
+        /// 按当前状态算窗口尺寸（展开态）。
         ///
         /// ⚠ 高度：状态行 + 行数 * 每行 + 边距，封顶工作区高度。
         /// ⚠ 宽度：内容自适应，上限 720（M7）。
-        /// ⚠ 位置：智能方向 + 贴边夹取（M4）。
+        /// ⚠ **位置**：只有首次展开（reposition=true）才做智能定位；
+        ///   其它情况（筛选、展开工作区）保持用户当前位置 ——
+        ///   否则用户拖到满意位置后，一点筛选就跳回去（真实 bug）。
         /// </summary>
-        private void ResizeForCurrentLevel()
+        private void ResizeForCurrentLevel(bool reposition = false)
         {
             int rows = CountWorkspaces();
             foreach (var ws in _openWorkspaces) rows += CountFilteredSessionsIn(ws);
@@ -1824,10 +1868,12 @@ namespace StatusWidget
             // 宽度：内容自适应（M7），上限 720
             int w = ComputeExpandedWidth(wa);
 
-            // 智能定位（M4）
-            Point loc = ComputeSmartLocation(w, h, wa);
+            // 位置：首次展开才智能定位，之后保持原地
+            Point loc = reposition ? ComputeSmartLocation(w, h, wa) : Location;
 
             // 尺寸 + 位置一起动画（expanded.animMs）
+            // ⚠ 不要在这里 ClampToWorkArea：动画进行中改 Location 会和逐帧插值打架
+            //   （表现为位置抖动）。夹取在 OnSizeAnimTick 的结束帧做。
             AnimateTo(w, h, loc);
         }
 
@@ -2000,13 +2046,24 @@ namespace StatusWidget
 
             if (_hasCollapsedRect)
             {
-                // 还原到展开前的位置尺寸（带动画）
+                // 展开前的位置尺寸
                 Rectangle target = _collapsedRect;
+
+                // ⚠ 展开态被拖过 → 收起时用**拖动后的左上角**（用户要求「拖动后更新位置」），
+                //   否则弹回原位等于拖动白费。
+                if (_expandedDragged)
+                {
+                    target = new Rectangle(Location.X, Location.Y, target.Width, target.Height);
+                }
+
                 _hasCollapsedRect = false;
+                _expandedDragged = false;
+                // ⚠ 同理不在动画前 Clamp（结束帧会夹）
                 AnimateTo(target.Width, target.Height, target.Location);
             }
             else
             {
+                _expandedDragged = false;
                 AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight, Location);
             }
 

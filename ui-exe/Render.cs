@@ -212,7 +212,7 @@ namespace StatusWidget
         ///   └─ ...
         /// </summary>
         public static void DrawExpanded(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int hoverIndex, List<string> openWorkspaces, int scrollOffset)
+            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -227,7 +227,7 @@ namespace StatusWidget
             // ── 顶部状态行（和收起态一样的多状态并行显示）──
             int headerH = StatusHeaderHeight;
             Rectangle headerRect = new Rectangle(bounds.X, bounds.Y, bounds.Width, headerH);
-            DrawStatusHeader(g, headerRect, theme, snap, a);
+            DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter);
 
             // 状态行下方的分隔线
             using (var linePen = new Pen(Color.FromArgb(28, 28, 28, 28)))
@@ -248,7 +248,7 @@ namespace StatusWidget
                 return;
             }
 
-            DrawAccordion(g, listRect, theme, snap, a, hoverIndex, openWorkspaces, scrollOffset);
+            DrawAccordion(g, listRect, theme, snap, a, hoverIndex, openWorkspaces, scrollOffset, stateFilter);
         }
 
         /// <summary>展开态顶部状态行的高度。</summary>
@@ -260,38 +260,129 @@ namespace StatusWidget
         /// ⚠ 用户要求：展开后也能看到状态（完成 / 进行中 / 需处理），放在最顶部。
         /// ⚠ 可点击 → 收起胶囊（由 Widget 处理命中）。
         /// </summary>
-        private static void DrawStatusHeader(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a)
+        private static void DrawStatusHeader(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
+            HashSet<string> stateFilter)
         {
+            int centerY = bounds.Y + bounds.Height / 2;
+
+            // ── 左侧收起按钮 [◀] ──
+            Rectangle btnRect = new Rectangle(bounds.X + 6, bounds.Y + (bounds.Height - 20) / 2, 22, 20);
+            using (var btnBrush = new SolidBrush(Color.FromArgb(22, 20, 20, 20)))
+            {
+                g.FillRectangle(btnBrush, btnRect);
+            }
+            using (var arrowPen = new Pen(Color.FromArgb(110, 110, 110), 1.6f))
+            {
+                int acx = btnRect.X + btnRect.Width / 2;
+                int acy = btnRect.Y + btnRect.Height / 2;
+                g.DrawLine(arrowPen, acx + 3, acy - 5, acx - 3, acy);
+                g.DrawLine(arrowPen, acx - 3, acy, acx + 3, acy + 5);
+            }
+
             CollapsedText collapsed = (snap == null || snap.Collapsed == null)
                 ? new CollapsedText { Text = "空闲", ColorKey = "idle" }
                 : snap.Collapsed;
 
-            if (collapsed.Segments != null && collapsed.Segments.Count > 0)
+            int dot = Math.Max(4, Math.Min(12, a.DotSize));
+
+            // 旧单段兜底
+            if (collapsed.Segments == null || collapsed.Segments.Count == 0)
             {
-                DrawStatusSegments(g, bounds.X + 10, bounds, theme, a, collapsed.Segments, bounds.Right - 24);
+                int dotX = bounds.X + 34;
+                using (var dotBrush = new SolidBrush(theme.ColorFor(collapsed.ColorKey)))
+                {
+                    g.FillEllipse(dotBrush, dotX, centerY - dot / 2, dot, dot);
+                }
+                using (var textBrush = new SolidBrush(Color.FromArgb(40, 40, 40)))
+                using (var format = new StringFormat
+                {
+                    LineAlignment = StringAlignment.Center,
+                    Trimming = StringTrimming.EllipsisCharacter,
+                    FormatFlags = StringFormatFlags.NoWrap,
+                })
+                {
+                    g.DrawString(collapsed.Text ?? "空闲", theme.TextFont, textBrush,
+                        new Rectangle(dotX + dot + 8, bounds.Y, bounds.Width - dot - 46, bounds.Height), format);
+                }
                 return;
             }
 
-            // 旧单段兜底
-            int dot = Math.Max(4, Math.Min(12, a.DotSize));
-            int dotX = bounds.X + 10;
-            int dotY = bounds.Y + (bounds.Height - dot) / 2;
-            using (var dotBrush = new SolidBrush(theme.ColorFor(collapsed.ColorKey)))
-            {
-                g.FillEllipse(dotBrush, dotX, dotY, dot, dot);
-            }
+            // ── 状态筛选按钮（每段可点）──
+            int x = bounds.X + 34;
+            int limitRight = bounds.Right - 10;
 
-            using (var textBrush = new SolidBrush(Color.FromArgb(40, 40, 40)))
+            using (var timerBrush = new SolidBrush(Color.FromArgb(110, 110, 110)))
             using (var format = new StringFormat
             {
                 LineAlignment = StringAlignment.Center,
-                Trimming = StringTrimming.EllipsisCharacter,
                 FormatFlags = StringFormatFlags.NoWrap,
+                Trimming = StringTrimming.EllipsisCharacter,
             })
             {
-                g.DrawString(collapsed.Text ?? "空闲", theme.TextFont, textBrush,
-                    new Rectangle(dotX + dot + 8, bounds.Y, bounds.Width - dot - 28, bounds.Height), format);
+                for (int i = 0; i < collapsed.Segments.Count; i++)
+                {
+                    StatusSegment seg = collapsed.Segments[i];
+                    if (x >= limitRight) break;
+                    if (i > 0) x += 10;
+
+                    int segStart = x;
+                    int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", theme.TextFont).Width);
+                    int timerW = string.IsNullOrEmpty(seg.Timer) ? 0 : (6 + (int)Math.Ceiling(g.MeasureString(seg.Timer, theme.TimerFont).Width));
+                    int segW = dot + 6 + labelW + timerW;
+
+                    bool selected = stateFilter != null && stateFilter.Contains(seg.Key);
+                    if (selected)
+                    {
+                        Rectangle hl = new Rectangle(segStart - 4, bounds.Y + 5, segW + 8, bounds.Height - 10);
+                        Color baseColor = theme.ColorFor(seg.ColorKey ?? seg.Key);
+                        using (var hlBrush = new SolidBrush(Color.FromArgb(40, baseColor)))
+                        {
+                            g.FillRectangle(hlBrush, hl);
+                        }
+                        using (var hlPen = new Pen(Color.FromArgb(120, baseColor), 1f))
+                        {
+                            g.DrawRectangle(hlPen, hl);
+                        }
+                    }
+
+                    using (var dotBrush = new SolidBrush(theme.ColorFor(seg.ColorKey ?? seg.Key)))
+                    {
+                        g.FillEllipse(dotBrush, x, centerY - dot / 2, dot, dot);
+                    }
+                    x += dot + 6;
+
+                    Color labelColor = selected ? Color.FromArgb(30, 30, 30) : Color.FromArgb(90, 90, 90);
+                    using (var lBrush = new SolidBrush(labelColor))
+                    {
+                        g.DrawString(seg.Label ?? "", theme.TextFont, lBrush,
+                            new Rectangle(x, bounds.Y, labelW + 2, bounds.Height), format);
+                    }
+                    x += labelW;
+
+                    if (timerW > 0)
+                    {
+                        x += 6;
+                        g.DrawString(seg.Timer, theme.TimerFont, timerBrush,
+                            new Rectangle(x, bounds.Y, timerW + 2, bounds.Height), format);
+                        x += timerW - 6;
+                    }
+                }
             }
+        }
+
+        /// <summary>
+        /// 按状态筛选会话（空筛选 = 全部）。
+        /// </summary>
+        private static List<SessionView> FilterSessions(List<SessionView> all, HashSet<string> stateFilter)
+        {
+            if (stateFilter == null || stateFilter.Count == 0) return all;
+            var result = new List<SessionView>();
+            if (all == null) return result;
+            foreach (var s in all)
+            {
+                if (s != null && stateFilter.Contains(s.State ?? "idle")) result.Add(s);
+            }
+            return result;
         }
 
         /// <summary>画「空闲」占位。</summary>
@@ -326,7 +417,7 @@ namespace StatusWidget
         /// ⚠ scrollOffset 是已滚过的行数（向上滚出视口的行）。
         /// </summary>
         private static void DrawAccordion(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int hoverIndex, List<string> openWorkspaces, int scrollOffset)
+            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter)
         {
             const int rowHeight = 28;
             const int padding = 8;
@@ -353,7 +444,8 @@ namespace StatusWidget
 
             foreach (string ws in order)
             {
-                List<SessionView> sessions = buckets[ws];
+                List<SessionView> allSessions = buckets[ws];
+                List<SessionView> sessions = FilterSessions(allSessions, stateFilter);
                 bool isOpen = openWorkspaces != null && openWorkspaces.Contains(ws);
 
                 // ── 工作区行 ──

@@ -81,16 +81,48 @@ test('B8-3 卡住 + 进行中（同时显示，卡住优先）', () => {
   assert.equal(r.colorKey, 'blocked')
 })
 
-test('B8-4 只有完成', () => {
+test('B8-4 只有完成（不带时长，并行显示保持简洁）', () => {
   const r = buildCollapsedText({ done: 1, timerMs: 133_000 })
-  assert.equal(r.text, '完成 · 2m13s')
+  assert.equal(r.text, '完成')
   assert.equal(r.colorKey, 'done')
+  assert.equal(r.segments.length, 1)
+  assert.equal(r.segments[0].label, '完成')
+  assert.equal(r.segments[0].timer, null, '完成段不显示时长')
 })
 
-test('B8-5 多个完成', () => {
+test('B8-5 多个完成（不带时长）', () => {
   const r = buildCollapsedText({ done: 2, timerMs: 133_000 })
-  assert.equal(r.text, '完成 2 · 2m13s')
+  assert.equal(r.text, '完成 2')
   assert.equal(r.colorKey, 'done')
+  assert.equal(r.segments[0].label, '完成 2')
+  assert.equal(r.segments[0].timer, null)
+})
+
+// ── 多状态并行（用户要求：各自独立成块，不合并）─────────────
+
+test('B8-8 三状态并行 → 3 个 segments', () => {
+  const r = buildCollapsedText({ running: 1, blocked: 2, done: 3, timerMs: 1_275_303 })
+  assert.equal(r.segments.length, 3)
+  assert.equal(r.segments[0].key, 'blocked')
+  assert.equal(r.segments[1].key, 'running')
+  assert.equal(r.segments[2].key, 'done')
+  assert.equal(r.segments[1].timer, '21:15', '进行中带计时')
+  assert.equal(r.colorKey, 'blocked', '主色取优先级最高')
+})
+
+test('B8-9 进行中 + 完成并行', () => {
+  const r = buildCollapsedText({ running: 1, done: 1, timerMs: 133_000 })
+  assert.equal(r.segments.length, 2)
+  assert.equal(r.segments[0].key, 'running')
+  assert.equal(r.segments[0].timer, '02:13')
+  assert.equal(r.segments[1].key, 'done')
+})
+
+test('B8-10 空闲也有 1 个 segment', () => {
+  const r = buildCollapsedText({})
+  assert.equal(r.segments.length, 1)
+  assert.equal(r.segments[0].key, 'idle')
+  assert.equal(r.segments[0].label, '空闲')
 })
 
 test('B8-6 全空 → 空闲', () => {

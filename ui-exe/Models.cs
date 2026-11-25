@@ -91,6 +91,8 @@ namespace StatusWidget
         public int CollapsedMaxWidth = 260;
         public int ExpandedWidth = 320;
         public int ExpandedMaxRows = 5;
+        /// <summary>展开/收起尺寸动画时长（毫秒，0=瞬间）</summary>
+        public int ExpandAnimMs = 200;
         public int FontSize = 12;
         public int CornerRadius = 16;
         public int DotSize = 6;
@@ -116,6 +118,11 @@ namespace StatusWidget
         public int[] BeepBlocked = new int[] { 880, 120 };
         public int[] BeepDone = new int[] { 988, 100, 1319, 120 };
         public int[] BeepError = new int[] { 392, 110, 330, 130 };
+
+        /// <summary>三档音量（0~1，独立；0 = 该档静音）</summary>
+        public double VolumeBlocked = 0.6;
+        public double VolumeDone = 0.6;
+        public double VolumeError = 0.6;
 
         // ── 贴边隐藏（settings.edge）──
         public bool EdgeEnabled = true;
@@ -273,6 +280,7 @@ namespace StatusWidget
                 {
                     a.ExpandedWidth = GetInt(expanded, "width", a.ExpandedWidth);
                     a.ExpandedMaxRows = GetInt(expanded, "maxRows", a.ExpandedMaxRows);
+                    a.ExpandAnimMs = GetInt(expanded, "animMs", a.ExpandAnimMs);
                 }
 
                 Dictionary<string, object> appearance = GetDict(root, "appearance");
@@ -301,6 +309,10 @@ namespace StatusWidget
                     a.BeepBlocked = GetBeep(sound, "blocked", a.BeepBlocked);
                     a.BeepDone = GetBeep(sound, "done", a.BeepDone);
                     a.BeepError = GetBeep(sound, "error", a.BeepError);
+                    // 三档音量独立
+                    a.VolumeBlocked = GetSlotVolume(sound, "blocked", a.VolumeBlocked);
+                    a.VolumeDone = GetSlotVolume(sound, "done", a.VolumeDone);
+                    a.VolumeError = GetSlotVolume(sound, "error", a.VolumeError);
                 }
 
                 // 贴边隐藏（settings.edge）
@@ -448,6 +460,17 @@ namespace StatusWidget
                 catch { }
             }
             return result.Count >= 2 ? result.ToArray() : fallback;
+        }
+
+        /// <summary>读某个声音槽位的 volume（0~1，夹取）。</summary>
+        private static double GetSlotVolume(Dictionary<string, object> sound, string slot, double fallback)
+        {
+            Dictionary<string, object> s = GetDict(sound, slot);
+            if (s == null) return fallback;
+            double v = GetDouble(s, "volume", fallback);
+            if (v < 0) return 0;
+            if (v > 1) return 1;
+            return v;
         }
     }
 

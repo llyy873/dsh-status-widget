@@ -10,6 +10,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace StatusWidget
 {
@@ -114,6 +115,18 @@ namespace StatusWidget
 
         /// <summary>隐藏时是否被事件自动弹出（弹出后鼠标离开才重新隐藏）</summary>
         private bool _poppedOut = false;
+
+        // ── 展开/收起尺寸动画（expanded.animMs）──
+        /// <summary>尺寸动画定时器</summary>
+        private System.Windows.Forms.Timer _sizeAnimTimer;
+
+        /// <summary>动画起点/终点（尺寸 + 位置）</summary>
+        private int _sizeFromW, _sizeFromH, _sizeToW, _sizeToH;
+        private Point _sizeFromLoc, _sizeToLoc;
+
+        /// <summary>动画计时</summary>
+        private long _sizeAnimStartMs;
+        private int _sizeAnimDurMs;
 
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
@@ -271,6 +284,59 @@ namespace StatusWidget
             _edgeAnimTimer = new System.Windows.Forms.Timer();
             _edgeAnimTimer.Interval = 16;
             _edgeAnimTimer.Tick += OnEdgeAnimTick;
+
+            // 展开/收起：尺寸动画定时器（约 60fps）
+            _sizeAnimTimer = new System.Windows.Forms.Timer();
+            _sizeAnimTimer.Interval = 16;
+            _sizeAnimTimer.Tick += OnSizeAnimTick;
+
+            // ⚠ 休眠/唤醒监听（验收 75：唤醒不能误判宿主已死而自杀）
+            try
+            {
+                SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+            }
+            catch (Exception ex)
+            {
+                LogMsg("[power] 订阅 PowerModeChanged 失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 系统电源模式变化。
+        ///
+        /// ⚠ 关键修复（验收 75）：休眠时轮询停摆，唤醒后
+        ///   `now - _lastSnapshotAt` 必然 &gt; staleMs(15s)，
+        ///   不重置就会**立刻自杀退出**。
+        /// </summary>
+        private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Resume) return;
+
+            try
+            {
+                // 重置快照时间戳 → 下次轮询不会判「宿主已死」
+                _lastSnapshotAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                LogMsg("[power] 系统唤醒，已重置 staleMs 计时（避免误判宿主已死）");
+
+                // 顺便把动画/隐藏定时器状态修正（唤醒后窗口位置可能变）
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    BeginInvoke((MethodInvoker)(() =>
+                    {
+                        try
+                        {
+                            ClampToWorkArea();
+                            Render.ResetFingerprint();
+                            Invalidate();
+                        }
+                        catch { }
+                    }));
+                }
+            }
+            catch (Exception ex)
+            {
+                LogMsg("[power] 唤醒处理失败：" + ex.Message);
+            }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -1191,9 +1257,71 @@ namespace StatusWidget
             // 智能定位（M4）
             Point loc = ComputeSmartLocation(w, h, wa);
 
+            // 尺寸 + 位置一起动画（expanded.animMs）
+            AnimateTo(w, h, loc);
+        }
+
+        /// <summary>
+        /// 动画到目标尺寸 + 位置（expanded.animMs，easeOutCubic）。
+        ///
+        /// ⚠ animMs=0 时瞬间跳变。
+        /// ⚠ 新调用会打断进行中的动画。
+        /// </summary>
+        private void AnimateTo(int w, int h, Point loc)
+        {
+            int dur = Math.Max(0, _appearance.ExpandAnimMs);
+
+            // 尺寸没变且位置没变 → 什么都不做
+            if (w == Width && h == Height && loc == Location) return;
+
+            if (dur <= 0)
+            {
+                _sizeAnimTimer.Stop();
+                ApplySize(w, h);
+                Location = loc;
+                ClampToWorkArea();
+                return;
+            }
+
+            _sizeFromW = Width;
+            _sizeFromH = Height;
+            _sizeToW = w;
+            _sizeToH = h;
+            _sizeFromLoc = Location;
+            _sizeToLoc = loc;
+            _sizeAnimStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _sizeAnimDurMs = dur;
+
+            _sizeAnimTimer.Stop();
+            _sizeAnimTimer.Start();
+        }
+
+        /// <summary>尺寸动画每帧。</summary>
+        private void OnSizeAnimTick(object sender, EventArgs e)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            double elapsed = now - _sizeAnimStartMs;
+            double t = _sizeAnimDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _sizeAnimDurMs);
+
+            // easeOutCubic
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+            int w = (int)Math.Round(_sizeFromW + (_sizeToW - _sizeFromW) * eased);
+            int h = (int)Math.Round(_sizeFromH + (_sizeToH - _sizeFromH) * eased);
+            int x = (int)Math.Round(_sizeFromLoc.X + (_sizeToLoc.X - _sizeFromLoc.X) * eased);
+            int y = (int)Math.Round(_sizeFromLoc.Y + (_sizeToLoc.Y - _sizeFromLoc.Y) * eased);
+
+            // 动画期间不重建 Region 太频繁会有开销，但每帧一次可接受
             ApplySize(w, h);
-            Location = loc;
-            ClampToWorkArea();
+            Location = new Point(x, y);
+
+            if (t >= 1.0)
+            {
+                _sizeAnimTimer.Stop();
+                ApplySize(_sizeToW, _sizeToH);
+                Location = _sizeToLoc;
+                ClampToWorkArea();
+            }
         }
 
         /// <summary>展开窗宽度自适应（M7）：内容宽度，上限 720，下限 320。</summary>
@@ -1299,15 +1427,14 @@ namespace StatusWidget
 
             if (_hasCollapsedRect)
             {
-                // 还原位置尺寸
-                Size = _collapsedRect.Size;
-                Location = _collapsedRect.Location;
+                // 还原到展开前的位置尺寸（带动画）
+                Rectangle target = _collapsedRect;
                 _hasCollapsedRect = false;
-                ApplyRegionOnly(Width, Height);
+                AnimateTo(target.Width, target.Height, target.Location);
             }
             else
             {
-                ApplySize(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight);
+                AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight, Location);
             }
 
             LogMsg("[widget] 收起 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");
@@ -1541,6 +1668,11 @@ namespace StatusWidget
                 if (_edgeTimer != null) _edgeTimer.Dispose();
                 if (_edgeAnimTimer != null) _edgeAnimTimer.Stop();
                 if (_edgeAnimTimer != null) _edgeAnimTimer.Dispose();
+                // 展开/收起尺寸动画定时器
+                if (_sizeAnimTimer != null) _sizeAnimTimer.Stop();
+                if (_sizeAnimTimer != null) _sizeAnimTimer.Dispose();
+                // 取消电源事件订阅（防泄漏）
+                try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
                 if (_theme != null) _theme.Dispose();
 
                 if (_hasMutex && _mutex != null)

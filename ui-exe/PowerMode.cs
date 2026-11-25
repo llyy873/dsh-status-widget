@@ -159,49 +159,52 @@ namespace StatusWidget
             //   即使全屏也不隐藏胶囊，只可能是 normal 或 video。
             bool neverGame = !string.IsNullOrEmpty(fg.ProcessName) && NeverGameNames.Contains(fg.ProcessName);
 
-            // ⚠ state==5（QUIET_TIME 专注助手）也会误报：
-            //   实测 DSH 前台时也能拿到 5（Windows 在某些窗口状态下返回）。
-            //   所以对「我们自己的进程」不算 dnd，避免无端静音。
-            if (state == 5 && !neverGame)
-            {
-                return Make(result, Dnd, "notification-state-5-quiet");
-            }
+            // ══ 判定顺序（严格按 spec §13 优先级，**浏览器优先于 API 状态**）══
+            //
+            // ⚠ 实测教训：浏览器全屏时 SHQueryUserNotificationState 也会返回 2 或 5，
+            //   如果先判 API 就会把「看视频」误判成「打游戏」→ 胶囊被隐藏且只降音量。
+            //   所以**浏览器白名单必须排在 state 判断之前**。
 
-            // ⚠ 关键防误判：Chromium/WebView2（DSH 自己、Edge、Chrome）开着 GPU 加速时，
-            //   SHQueryUserNotificationState 会**误报 2（D3D 全屏）**。
-            //   实测：DSH 普通窗口在前台时也能拿到 state=2。
-            //   所以必须**双重条件**：state==2 且前台窗口真的覆盖整屏 且不是永不算游戏的进程。
-            if (state == 2 && fg.IsFullscreen && !neverGame)
-            {
-                return Make(result, Game, "d3d-exclusive-fullscreen");
-            }
-
-            // ③ 浏览器全屏 → video
+            // ① 浏览器全屏 → video（最优先，用户眼睛在屏幕上）
             if (fg.IsFullscreen && IsBrowser(fg.ProcessName))
             {
                 return Make(result, Video, "browser-fullscreen:" + fg.ProcessName);
             }
 
-            // ④ 永不算游戏的进程 → 直接 normal（不再往下走 game 判定）
+            // ② 浏览器非全屏 → normal（浏览器永远不算游戏）
+            if (IsBrowser(fg.ProcessName))
+            {
+                return Make(result, Normal, "browser-windowed:" + fg.ProcessName);
+            }
+
+            // ③ 专注助手（state==5）→ dnd（排除自有进程，见坑 11）
+            if (state == 5 && !neverGame)
+            {
+                return Make(result, Dnd, "notification-state-5-quiet");
+            }
+
+            // ④ D3D 独占全屏（state==2）→ game（必须同时真全屏 + 非自有进程）
+            if (state == 2 && fg.IsFullscreen && !neverGame)
+            {
+                return Make(result, Game, "d3d-exclusive-fullscreen");
+            }
+
+            // ⑤ 永不算游戏的进程 → normal
             if (neverGame)
             {
                 return Make(result, Normal, "never-game:" + fg.ProcessName);
             }
 
-            // ④ 游戏黑名单
+            // ⑥ 游戏黑名单
             if (IsGame(fg.ProcessName))
             {
                 return Make(result, Game, "game-blacklist:" + fg.ProcessName);
             }
 
-            // ⑤ 兜底：无边框全屏 + 非浏览器 → game
+            // ⑦ 兜底：无边框全屏 + 非浏览器 → game
             if (fg.IsFullscreen && !fg.HasCaption && !string.IsNullOrEmpty(fg.ProcessName))
             {
-                // 排除自身（胶囊自己全屏的情况不存在，但防御）
-                if (!string.Equals(fg.ProcessName, "Widget", StringComparison.OrdinalIgnoreCase))
-                {
-                    return Make(result, Game, "borderless-fullscreen-fallback:" + fg.ProcessName);
-                }
+                return Make(result, Game, "borderless-fullscreen-fallback:" + fg.ProcessName);
             }
 
             return Make(result, Normal, "normal");

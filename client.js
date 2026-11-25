@@ -572,14 +572,22 @@ window.__ModuleLoader__.load({
        * 选主题：一次性写入 theme + 预设 appearance + 动画时长。
        */
       const selectTheme = (name) => {
+        report('theme-select', { name, hasPresets: !!themePresets, keys: themePresets ? Object.keys(themePresets) : [] })
+
         if (name === 'custom') { patch({ theme: 'custom' }); return }
 
         const preset = themePresets?.[name]
-        if (!preset) { patch({ theme: name }); return }
+        if (!preset) {
+          // ⚠ 预设没拉到时只改名字 → 胶囊外观不会变（这就是「切换没变化」）
+          report('theme-no-preset', { name })
+          patch({ theme: name })
+          return
+        }
 
         const p = { theme: name }
         if (preset.appearance) p.appearance = { ...preset.appearance }
         if (Number.isFinite(preset.expandedAnimMs)) p.expanded = { animMs: preset.expandedAnimMs }
+        report('theme-apply', { name, patch: p })
         patch(p)
       }
 
@@ -915,11 +923,16 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setErr(null)
         try {
+          // ⚠ HTTP header 只能是 ISO-8859-1，中文文件名直接放会抛
+          //   "String contains non ISO-8859-1 code point"
+          //   所以用 encodeURIComponent 编码，服务端 decodeURIComponent 还原。
+          const encodedName = encodeURIComponent(file.name)
+
           const res = await fetch(`/dsh-status-widget/audio?slot=${slot}`, {
             method: 'POST',
             credentials: 'include',
             headers: {
-              'x-filename': file.name,
+              'x-filename': encodedName,
               'content-type': 'application/octet-stream',
             },
             body: file,

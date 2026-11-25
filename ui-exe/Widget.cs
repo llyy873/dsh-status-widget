@@ -528,7 +528,16 @@ namespace StatusWidget
                     return;
                 }
 
-                if (now - _pendingSinceMs < _appearance.FullscreenDebounceMs) return;
+                // ⚠ 去抖时长分方向（用户反馈：从游戏切回来恢复太慢）
+                //   · 切入「隐藏/静音」类模式 → 用完整 debounceMs（防误切）
+                //   · 恢复 normal / video → 用短去抖（500ms 内赶紧恢复）
+                int needMs = _appearance.FullscreenDebounceMs;
+                if (detected == PowerMode.Normal || detected == PowerMode.Video)
+                {
+                    needMs = Math.Min(needMs, 500);
+                }
+
+                if (now - _pendingSinceMs < needMs) return;
 
                 // 确认切换
                 _pendingMode = null;

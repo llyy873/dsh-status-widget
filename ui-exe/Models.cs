@@ -29,12 +29,38 @@ namespace StatusWidget
         public bool IsDone { get { return State == "done"; } }
     }
 
+    /// <summary>收起态的一个状态段（并行显示，不合并）。</summary>
+    public sealed class StatusSegment
+    {
+        /// <summary>状态键：blocked / running / done / idle</summary>
+        public string Key = "idle";
+
+        /// <summary>标签文本，如「进行中 1」「完成 3」</summary>
+        public string Label = "";
+
+        /// <summary>计时文本（如 "21:15"），null 表示不显示</summary>
+        public string Timer = null;
+
+        /// <summary>颜色键（决定圆点颜色）</summary>
+        public string ColorKey = "idle";
+    }
+
     /// <summary>收起态文案（宿主算好的，界面直接显示）。</summary>
     public sealed class CollapsedText
     {
         public string Text = "空闲";
         public string ColorKey = "idle";
         public long? TimerMs;
+
+        /// <summary>
+        /// 多状态段（**并行显示**）。
+        ///
+        /// ⚠ 用户要求：每个状态独立成块并排显示，不用 `·` 串成一串。
+        ///   例：`● 需处理 2   ● 进行中 1 21:15   ● 完成 3`
+        ///
+        /// ⚠ 为空时（旧快照）退回用 Text 单段显示。
+        /// </summary>
+        public List<StatusSegment> Segments = new List<StatusSegment>();
     }
 
     /// <summary>一份完整快照。</summary>
@@ -145,6 +171,26 @@ namespace StatusWidget
                     snap.Collapsed.ColorKey = GetString(collapsed, "colorKey", "idle");
                     snap.Collapsed.TimerMs = GetNullableLong(collapsed, "timerMs");
 
+                    // 多状态段（并行显示）
+                    object segsRaw;
+                    if (collapsed.TryGetValue("segments", out segsRaw))
+                    {
+                        var segList = segsRaw as IEnumerable;
+                        if (segList != null)
+                        {
+                            foreach (object item in segList)
+                            {
+                                var sd = item as Dictionary<string, object>;
+                                if (sd == null) continue;
+                                var seg = new StatusSegment();
+                                seg.Key = GetString(sd, "key", "idle");
+                                seg.Label = GetString(sd, "label", "");
+                                seg.Timer = GetString(sd, "timer", null);
+                                seg.ColorKey = GetString(sd, "colorKey", seg.Key);
+                                if (seg.Label != "") snap.Collapsed.Segments.Add(seg);
+                            }
+                        }
+                    }
                 }
 
                 object sessionsRaw;

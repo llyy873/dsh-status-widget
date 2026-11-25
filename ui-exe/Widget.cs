@@ -42,8 +42,32 @@ namespace StatusWidget
         // ── 状态 ──
         private bool _expanded = false;
 
-        /// <summary>当前展开的工作区（null = 都在折叠状态）</summary>
-        private string _expandedWorkspace = null;
+        /// <summary>
+        /// 已展开的工作区（**多开**，可同时展开多个）。
+        ///
+        /// ⚠ 用 List 保持打开顺序：超出屏幕时从 [0] 开始折叠（最早打开的）。
+        /// ⚠ 显示顺序仍按宿主给的左侧栏顺序，不按这个列表顺序重排。
+        /// </summary>
+        private readonly System.Collections.Generic.List<string> _openWorkspaces =
+            new System.Collections.Generic.List<string>();
+
+        /// <summary>已滚过的行数（向上滚出视口的行数）。</summary>
+        private int _scrollOffset = 0;
+
+        /// <summary>
+        /// 状态筛选集合（**多选**）。
+        ///
+        /// ⚠ 空集合 = 显示全部。
+        /// ⚠ 只在展开态有效。
+        /// </summary>
+        private readonly System.Collections.Generic.HashSet<string> _stateFilter =
+            new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>展开前的位置尺寸（收起时还原）。</summary>
+        private Rectangle _collapsedRect;
+
+        /// <summary>是否已记过展开前的位置。</summary>
+        private bool _hasCollapsedRect = false;
 
         private int _hoverIndex = -1;
         private long _lastSnapshotAt = 0;
@@ -188,6 +212,11 @@ namespace StatusWidget
             // 写 lock
             WriteLock();
 
+            // ⚠ 启动诊断（必写）：确认日志链路通、dataDir 正确
+            LogMsg("[widget] 启动 pid=" + Process.GetCurrentProcess().Id
+                + " dataDir=" + _dataDir
+                + " size=" + Width + "x" + Height);
+
             // Timer（各 1 个，从配置读间隔）
             _pollTimer = new System.Windows.Forms.Timer();
             _pollTimer.Interval = Math.Max(200, _appearance.PollMs);   // ← 不写死 500
@@ -213,8 +242,8 @@ namespace StatusWidget
             {
                 ApplyRegionClip();
             }
-        }
 
+        }
         /// <summary>用 GraphicsPath 裁剪圆角（DWM 圆角失败时的回退）。</summary>
         private void ApplyRegionClip()
         {
@@ -390,7 +419,7 @@ namespace StatusWidget
 
             if (_expanded)
             {
-                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex, _expandedWorkspace);
+                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex, _openWorkspaces, _scrollOffset, _stateFilter);
             }
             else
             {
@@ -410,12 +439,43 @@ namespace StatusWidget
                 //   这里**只记按下位置**，不做任何跳转/展开
                 _dragging = false;
                 _pressPoint = new Point(e.X, e.Y);
-                _dragOffset = new Point(e.X, e.Y);
+
+                // ⚠ 拖动 offset 用**屏幕坐标**算（M4）：
+                //   窗口内坐标在展开/收起切换后会失效导致拖动跳变。
+                Point screen = PointToScreen(e.Location);
+                _dragOffset = new Point(screen.X - Location.X, screen.Y - Location.Y);
                 _pressed = true;
             }
             else if (e.Button == MouseButtons.Right)
             {
                 Interact.ShowContextMenu(this, PointToScreen(e.Location));
+            }
+        }
+
+        /// <summary>
+        /// 滚轮：展开态滚动列表。
+        /// </summary>
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (!_expanded) return;
+
+            int maxRows = VisibleListRows();
+            System.Collections.Generic.List<string> order; System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets; BuildBuckets(out order, out buckets);
+            int totalRows = order.Count;
+            foreach (var ws in _openWorkspaces) totalRows += FilteredSessionsIn(buckets[ws]).Count;
+
+            int maxScroll = Math.Max(0, totalRows - maxRows);
+            int delta = e.Delta > 0 ? -1 : 1;
+            int next = Math.Max(0, Math.Min(_scrollOffset + delta, maxScroll));
+
+            if (next != _scrollOffset)
+            {
+                _scrollOffset = next;
+                _hoverIndex = -1;
+                Render.ResetFingerprint();
+                Invalidate();
+                Update();
             }
         }
 
@@ -458,16 +518,26 @@ namespace StatusWidget
             }
         }
 
-        /// <summary>鼠标在某 y 时对应第几个「可见行」（扁平索引，用于悬停高亮）。</summary>
-        private int FlatIndexAt(int y)
-        {
-            int padding = 8;
-            int rowHeight = 28;
-            int cursorY = y - padding;
-            if (cursorY < 0) return -1;
+        // ══ 展开态布局常量 ══
 
-            var order = new System.Collections.Generic.List<string>();
-            var buckets = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>>();
+        /// <summary>展开态顶部状态行高度（和 Render.StatusHeaderHeight 一致）。</summary>
+        private const int ExpandedHeaderHeight = 32;
+
+        /// <summary>每行高度。</summary>
+        private const int RowHeight = 28;
+
+        /// <summary>行内边距。</summary>
+        private const int RowPadding = 8;
+
+        /// <summary>
+        /// 收集工作区 → 会话（按左侧栏顺序，首次出现即定序）。
+        /// </summary>
+        private void BuildBuckets(
+            out System.Collections.Generic.List<string> order,
+            out System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets)
+        {
+            order = new System.Collections.Generic.List<string>();
+            buckets = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>>();
             foreach (SessionView s in _snapshot.Sessions)
             {
                 string ws = string.IsNullOrWhiteSpace(s.WorkspaceName) ? "__other__" : s.WorkspaceName;
@@ -478,31 +548,79 @@ namespace StatusWidget
                 }
                 buckets[ws].Add(s);
             }
+        }
+
+        /// <summary>
+        /// 该会话是否符合当前状态筛选。
+        ///
+        /// ⚠ 空筛选 = 全部符合。
+        /// </summary>
+        private bool MatchesFilter(SessionView s)
+        {
+            if (_stateFilter.Count == 0) return true;
+            return s != null && _stateFilter.Contains(s.State ?? "idle");
+        }
+
+        /// <summary>
+        /// 某个工作区「符合筛选」的会话列表。
+        /// </summary>
+        private System.Collections.Generic.List<SessionView> FilteredSessionsIn(
+            System.Collections.Generic.List<SessionView> all)
+        {
+            var result = new System.Collections.Generic.List<SessionView>();
+            if (all == null) return result;
+            foreach (var s in all)
+            {
+                if (MatchesFilter(s)) result.Add(s);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 鼠标在某 y 时对应第几个「可见行」（扁平索引，用于悬停高亮）。
+        ///
+        /// ⚠ 扁平索引 = 状态行之后的列表区行索引（不含状态行）。
+        /// ⚠ 已扣除滚动偏移。
+        /// </summary>
+        private int FlatIndexAt(int y)
+        {
+            int listTop = ExpandedHeaderHeight;
+            int cursorY = y - listTop - RowPadding;
+            if (cursorY < 0) return -1;
+
+            System.Collections.Generic.List<string> order; System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets; BuildBuckets(out order, out buckets);
 
             int flat = 0;
             int drawn = 0;
+            int maxRows = VisibleListRows();
+
             foreach (string ws in order)
             {
-                if (drawn >= _appearance.ExpandedMaxRows) break;
+                if (drawn >= maxRows) break;
 
-                if (cursorY >= 0 && cursorY < rowHeight) return flat;
-                cursorY -= rowHeight;
-                flat += 1;
-                drawn += 1;
-
-                if (ws != _expandedWorkspace) continue;
-
-                int shown = 0;
-                foreach (SessionView s in buckets[ws])
+                // 工作区行
+                if (flat >= _scrollOffset)
                 {
-                    if (drawn >= _appearance.ExpandedMaxRows) break;
-                    if (shown >= _appearance.ExpandedMaxRows) break;
-
-                    if (cursorY >= 0 && cursorY < rowHeight) return flat;
-                    cursorY -= rowHeight;
-                    flat += 1;
+                    if (cursorY >= 0 && cursorY < RowHeight) return flat - _scrollOffset;
+                    cursorY -= RowHeight;
                     drawn += 1;
-                    shown += 1;
+                }
+                flat += 1;
+
+                // 展开时：符合筛选的会话行
+                if (!_openWorkspaces.Contains(ws)) continue;
+
+                var sessions = FilteredSessionsIn(buckets[ws]);
+                foreach (var s in sessions)
+                {
+                    if (drawn >= maxRows) break;
+                    if (flat >= _scrollOffset)
+                    {
+                        if (cursorY >= 0 && cursorY < RowHeight) return flat - _scrollOffset;
+                        cursorY -= RowHeight;
+                        drawn += 1;
+                    }
+                    flat += 1;
                 }
             }
             return -1;
@@ -524,29 +642,71 @@ namespace StatusWidget
 
             if (e.Button != MouseButtons.Left) return;
 
-            // ── 收起态：点击 → 展开（显示所有工作区）──
+            // ── 收起态：点击 → 展开 ──
             if (!_expanded)
             {
                 Expand();
                 return;
             }
 
-            // ── 展开态：手风琴式 ──
+            // ── 展开态 ──
             HitResult hit = HitTestRow(e.Y);
 
-            if (hit.kind == "workspace")
+            // ── 状态行：横向判定（收起按钮 / 状态筛选按钮）──
+            if (e.Y >= 0 && e.Y < ExpandedHeaderHeight)
             {
-                // 点工作区 → 在同一页面展开/折叠它的会话
-                if (_expandedWorkspace == hit.workspace)
+                if (e.X < 34)
                 {
-                    // 已展开 → 折叠
-                    _expandedWorkspace = null;
+                    // 左 34px 是收起按钮
+                    Collapse();
+                    return;
+                }
+                string stateKey = HitTestStateButton(e.X, e.Y);
+                if (stateKey != null)
+                {
+                    hit = new HitResult { kind = "state", stateKey = stateKey };
+                }
+                else
+                {
+                    // 状态行里的空白：不收起（防误触）
+                    return;
+                }
+            }
+
+            if (hit.kind == "collapse")
+            {
+                Collapse();
+            }
+            else if (hit.kind == "state")
+            {
+                // 多选切换：已选则移除，未选则加入；空集合 = 全部
+                if (_stateFilter.Contains(hit.stateKey)) _stateFilter.Remove(hit.stateKey);
+                else _stateFilter.Add(hit.stateKey);
+
+                // ⚠ 用户需求：点状态按钮时「主动显示」——自动展开所有含匹配会话的工作区。
+                //   取消筛选（空集合=全部）时保留当前展开状态，不自动展开。
+                AutoExpandMatchedWorkspaces();
+
+                _hoverIndex = -1;
+                _scrollOffset = 0;
+                ResizeForCurrentLevel();
+                Render.ResetFingerprint();
+                Invalidate();
+                Update();
+                LogMsg("[widget] 状态筛选: [" + string.Join(",", new System.Collections.Generic.List<string>(_stateFilter).ToArray())
+                    + "] 自动展开工作区: [" + string.Join(",", _openWorkspaces.ToArray()) + "]");
+            }
+            else if (hit.kind == "workspace")
+            {
+                // 多开切换：已开则关，未开则开（不折叠其他）
+                if (_openWorkspaces.Contains(hit.workspace))
+                {
+                    _openWorkspaces.Remove(hit.workspace);
                     LogMsg("[widget] 折叠工作区 " + hit.workspace);
                 }
                 else
                 {
-                    // 未展开 → 展开它（同时折叠其他的）
-                    _expandedWorkspace = hit.workspace;
+                    _openWorkspaces.Add(hit.workspace);
                     LogMsg("[widget] 展开工作区 " + hit.workspace);
                 }
                 _hoverIndex = -1;
@@ -557,13 +717,12 @@ namespace StatusWidget
             }
             else if (hit.kind == "session")
             {
-                // 点会话 → 跳转
                 LogMsg("[widget] 点会话 " + hit.sessionId);
                 JumpToSession(hit.sessionId);
             }
             else
             {
-                // 点空白 → 收起
+                // 点列表下方留白 → 收起（防误触：只有行之外才走到这里）
                 Collapse();
             }
         }
@@ -574,127 +733,119 @@ namespace StatusWidget
             Interact.OnMouseLeave(this);
         }
 
+        /// <summary>命中结果。</summary>
+        private struct HitResult
+        {
+            public string kind;         // 'collapse' | 'state' | 'workspace' | 'session' | 'none'
+            public string workspace;
+            public string sessionId;
+            public string stateKey;     // kind == "state" 时用（blocked/running/done）
+
+            public static HitResult None
+            {
+                get { return new HitResult { kind = "none", workspace = null, sessionId = null, stateKey = null }; }
+            }
+        }
+
         /// <summary>
-        /// 点在哪一行（手风琴式的扁平索引）。
+        /// 点在哪（含状态行、收起按钮、工作区行、会话行、留白）。
         ///
-        /// 返回 `{ kind, workspace, sessionId }`：
-        ///   kind = 'workspace' → 点了工作区行
-        ///   kind = 'session'   → 点了会话行
-        ///   kind = 'none'      → 点空白
+        /// ⚠ 只有「列表区所有行之外」才返回 none（→ 收起），点状态行按钮间隙不算留白。
         /// </summary>
         private HitResult HitTestRow(int y)
         {
-            int padding = 8;
-            int rowHeight = 28;
-            int cursorY = y - padding;
-            if (cursorY < 0) return HitResult.None;
-
-            // 收集工作区 → 会话
-            var order = new System.Collections.Generic.List<string>();
-            var buckets = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>>();
-            foreach (SessionView s in _snapshot.Sessions)
+            // 状态行由 OnMouseUp 的横向判定处理（收起按钮 / 状态筛选按钮），
+            // 这里只管列表区（y >= ExpandedHeaderHeight）。
+            if (y < ExpandedHeaderHeight)
             {
-                string ws = string.IsNullOrWhiteSpace(s.WorkspaceName) ? "__other__" : s.WorkspaceName;
-                if (!buckets.ContainsKey(ws))
-                {
-                    buckets[ws] = new System.Collections.Generic.List<SessionView>();
-                    order.Add(ws);
-                }
-                buckets[ws].Add(s);
+                return HitResult.None;
             }
 
+            int cursorY = y - ExpandedHeaderHeight - RowPadding;
+            if (cursorY < 0)
+            {
+                // 状态行和列表之间的 padding，也算留白 → 收起
+                return HitResult.None;
+            }
+
+            System.Collections.Generic.List<string> order; System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets; BuildBuckets(out order, out buckets);
+
+            int flat = 0;
             int drawn = 0;
+            int maxRows = VisibleListRows();
+
             foreach (string ws in order)
             {
-                if (drawn >= _appearance.ExpandedMaxRows) break;
+                if (drawn >= maxRows) break;
 
                 // 工作区行
-                if (cursorY >= 0 && cursorY < rowHeight)
-                    return new HitResult { kind = "workspace", workspace = ws };
-                cursorY -= rowHeight;
-                drawn += 1;
-
-                // 展开时：会话行
-                if (ws != _expandedWorkspace) continue;
-
-                int shown = 0;
-                foreach (SessionView s in buckets[ws])
+                if (flat >= _scrollOffset)
                 {
-                    if (drawn >= _appearance.ExpandedMaxRows) break;
-                    if (shown >= _appearance.ExpandedMaxRows) break;
-
-                    if (cursorY >= 0 && cursorY < rowHeight)
-                        return new HitResult { kind = "session", workspace = ws, sessionId = s.Id };
-
-                    cursorY -= rowHeight;
+                    if (cursorY >= 0 && cursorY < RowHeight)
+                        return new HitResult { kind = "workspace", workspace = ws };
+                    cursorY -= RowHeight;
                     drawn += 1;
-                    shown += 1;
+                }
+                flat += 1;
+
+                if (!_openWorkspaces.Contains(ws)) continue;
+
+                var sessions = FilteredSessionsIn(buckets[ws]);
+                foreach (var s in sessions)
+                {
+                    if (drawn >= maxRows) break;
+                    if (flat >= _scrollOffset)
+                    {
+                        if (cursorY >= 0 && cursorY < RowHeight)
+                            return new HitResult { kind = "session", workspace = ws, sessionId = s.Id };
+                        cursorY -= RowHeight;
+                        drawn += 1;
+                    }
+                    flat += 1;
                 }
             }
             return HitResult.None;
         }
 
-        /// <summary>命中结果。</summary>
-        private struct HitResult
-        {
-            public string kind;         // 'workspace' | 'session' | 'none'
-            public string workspace;
-            public string sessionId;
-
-            public static HitResult None
-            {
-                get { return new HitResult { kind = "none", workspace = null, sessionId = null }; }
-            }
-        }
-
-        /// <summary>取第一级的工作区名列表。</summary>
-        private System.Collections.Generic.List<string> WorkspaceList()
-        {
-            var list = new System.Collections.Generic.List<string>();
-            foreach (SessionView s in _snapshot.Sessions)
-            {
-                string ws = string.IsNullOrWhiteSpace(s.WorkspaceName) ? "__other__" : s.WorkspaceName;
-                if (!list.Contains(ws)) list.Add(ws);
-            }
-            return list;
-        }
-
-        /// <summary>取某工作区内的会话。</summary>
-        private System.Collections.Generic.List<SessionView> SessionsIn(string ws)
-        {
-            var list = new System.Collections.Generic.List<SessionView>();
-            foreach (SessionView s in _snapshot.Sessions)
-            {
-                string name = string.IsNullOrWhiteSpace(s.WorkspaceName) ? "__other__" : s.WorkspaceName;
-                if (name == ws) list.Add(s);
-            }
-            return list;
-        }
-
-        /// <summary>展开（第一级：工作区列表）。</summary>
-        private void Expand()
-        {
-            _expanded = true;
-            _expandedWorkspace = null;   // 先显示工作区列表
-            _hoverIndex = -1;            // ⚠ 层级变了，清掉旧的悬停索引（否则高亮错位）
-            ResizeForCurrentLevel();
-            LogMsg("[widget] 展开（工作区列表）→ " + Width + "x" + Height);
-        }
-
         /// <summary>
-        /// 按当前状态算窗口高度（手风琴式）。
-        ///
-        /// 行数 = 工作区数 + （展开的那个工作区的会话数）
+        /// 展开态状态按钮的横向命中（单独处理，因为状态行内要有按钮）。
+        /// 返回 stateKey 或 null。
         /// </summary>
-        private void ResizeForCurrentLevel()
+        private string HitTestStateButton(int x, int y)
         {
-            int rows = CountWorkspaces();
-            if (_expandedWorkspace != null)
+            if (y < 0 || y >= ExpandedHeaderHeight) return null;
+            // 收起按钮占左侧 28px，状态按钮从 34px 开始
+            if (x < 34) return null;
+
+            System.Collections.Generic.List<StatusSegment> segments = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
+            if (segments == null || segments.Count == 0) return null;
+
+            // 用和绘制一致的宽度估算：逐段累加
+            // ⚠ 简化：每段约 label 宽度，用固定估算（Render 里实测更准，
+            //   这里用近似值保证点击可用）
+            int cx = 34;
+            using (var g = CreateGraphics())
             {
-                rows += CountSessionsIn(_expandedWorkspace);
+                int dot = Math.Max(4, Math.Min(12, _appearance.DotSize));
+                var titleFont = _theme.TextFont;
+                var timerFont = _theme.TimerFont;
+                for (int i = 0; i < segments.Count; i++)
+                {
+                    var seg = segments[i];
+                    if (i > 0) cx += 14;
+                    int segStart = cx;
+                    cx += dot + 6;
+                    int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", titleFont).Width);
+                    cx += labelW;
+                    if (!string.IsNullOrEmpty(seg.Timer))
+                    {
+                        cx += 6;
+                        cx += (int)Math.Ceiling(g.MeasureString(seg.Timer, timerFont).Width);
+                    }
+                    if (x >= segStart && x < cx) return seg.Key;
+                }
             }
-            int height = 16 + Math.Max(1, Math.Min(rows, _appearance.ExpandedMaxRows)) * 28 + 40;
-            ApplySize(_appearance.ExpandedWidth, Math.Min(height, 500));
+            return null;
         }
 
         /// <summary>有多少个工作区。</summary>
@@ -708,26 +859,237 @@ namespace StatusWidget
             return Math.Max(1, seen.Count);
         }
 
-        /// <summary>某工作区有几个会话。</summary>
-        private int CountSessionsIn(string ws)
+        /// <summary>某工作区「符合筛选」的会话数。</summary>
+        private int CountFilteredSessionsIn(string ws)
         {
             int n = 0;
             foreach (SessionView s in _snapshot.Sessions)
             {
                 string name = string.IsNullOrWhiteSpace(s.WorkspaceName) ? "__other__" : s.WorkspaceName;
-                if (name == ws) n += 1;
+                if (name == ws && MatchesFilter(s)) n += 1;
             }
             return n;
         }
 
-        /// <summary>收起。</summary>
+        /// <summary>可见列表行数（状态行以下能放几行）。</summary>
+        private int VisibleListRows()
+        {
+            return Math.Max(1, (Height - ExpandedHeaderHeight - RowPadding * 2) / RowHeight);
+        }
+
+        /// <summary>
+        /// 展开。
+        ///
+        /// ⚠ A2 方案：同一窗口变形，展开时胶囊外观隐藏，顶部画状态行。
+        /// ⚠ 记下收起前的位置尺寸，收起时还原。
+        /// ⚠ 智能方向：靠右向左展，靠左向右展，边缘贴屏幕。
+        /// </summary>
+        private void Expand()
+        {
+            _expanded = true;
+
+            // 记收起前位置（只在第一次进展开态时记）
+            if (!_hasCollapsedRect)
+            {
+                _collapsedRect = Bounds;
+                _hasCollapsedRect = true;
+            }
+
+            // 默认筛选：需处理 > 0 选需处理；否则完成 > 0 选完成；都 0 显示全部
+            InitDefaultFilter();
+
+            _openWorkspaces.Clear();
+            _scrollOffset = 0;
+            _hoverIndex = -1;
+
+            ResizeForCurrentLevel();
+            LogMsg("[widget] 展开 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");
+        }
+
+        /// <summary>默认筛选（用户确认：需处理 > 完成 > 全部）。</summary>
+        private void InitDefaultFilter()
+        {
+            _stateFilter.Clear();
+            // ⚠ 用户最终确认：只有存在卡住任务时才自动筛卡住；否则显示全部。
+            //   （之前的「否则完成>0 筛完成」已删除）
+            if (_snapshot != null && _snapshot.Blocked > 0) _stateFilter.Add("blocked");
+            // 否则空集合 = 显示全部
+        }
+
+        /// <summary>
+        /// 自动展开所有「含符合当前筛选会话」的工作区（用户需求：点状态主动显示）。
+        ///
+        /// ⚠ 只在有筛选时生效；取消筛选（空集合=全部）时保留当前展开状态不动。
+        /// ⚠ 会整体重算 _openWorkspaces（不是追加），避免残留空工作区。
+        /// </summary>
+        private void AutoExpandMatchedWorkspaces()
+        {
+            // 无筛选 → 不动（用户确认：取消筛选保留现状）
+            if (_stateFilter.Count == 0) return;
+
+            _openWorkspaces.Clear();
+
+            System.Collections.Generic.List<string> order;
+            System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets;
+            BuildBuckets(out order, out buckets);
+
+            foreach (string ws in order)
+            {
+                foreach (SessionView s in buckets[ws])
+                {
+                    if (MatchesFilter(s))
+                    {
+                        _openWorkspaces.Add(ws);
+                        break;   // 该工作区有一个匹配就展开它
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 按当前状态算窗口尺寸 + 位置（展开态）。
+        ///
+        /// ⚠ 高度：状态行 + 行数 * 每行 + 边距，封顶工作区高度。
+        /// ⚠ 宽度：内容自适应，上限 720（M7）。
+        /// ⚠ 位置：智能方向 + 贴边夹取（M4）。
+        /// </summary>
+        private void ResizeForCurrentLevel()
+        {
+            int rows = CountWorkspaces();
+            foreach (var ws in _openWorkspaces) rows += CountFilteredSessionsIn(ws);
+
+            // 高度：状态行 + 行 + 边距，封顶工作区
+            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            int desiredHeight = ExpandedHeaderHeight + Math.Max(1, rows) * RowHeight + RowPadding * 2;
+            int maxHeight = wa.Height - 40;
+            int h = Math.Min(desiredHeight, maxHeight);
+
+            // 宽度：内容自适应（M7），上限 720
+            int w = ComputeExpandedWidth(wa);
+
+            // 智能定位（M4）
+            Point loc = ComputeSmartLocation(w, h, wa);
+
+            ApplySize(w, h);
+            Location = loc;
+            ClampToWorkArea();
+        }
+
+        /// <summary>展开窗宽度自适应（M7）：内容宽度，上限 720，下限 320。</summary>
+        private int ComputeExpandedWidth(Rectangle wa)
+        {
+            int minW = _appearance.ExpandedWidth;           // 320
+            int maxW = Math.Min(720, wa.Width - 40);
+
+            using (var g = CreateGraphics())
+            {
+                int widest = 0;
+
+                // 状态行宽度
+                System.Collections.Generic.List<StatusSegment> segs = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
+                if (segs != null && segs.Count > 0)
+                {
+                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + 40);
+                }
+
+                // 各行宽度
+                System.Collections.Generic.List<string> order; System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets; BuildBuckets(out order, out buckets);
+                var titleFont = _theme.TitleFont;
+                var groupFont = _theme.GroupFont;
+                foreach (var ws in order)
+                {
+                    string wsLabel = (ws == "__other__" ? "其它" : ws) + "  88  ⌄";
+                    widest = Math.Max(widest, (int)Math.Ceiling(g.MeasureString(wsLabel, groupFont).Width) + 60);
+
+                    if (!_openWorkspaces.Contains(ws)) continue;
+                    foreach (var s in FilteredSessionsIn(buckets[ws]))
+                    {
+                        string title = string.IsNullOrWhiteSpace(s.Title) ? "未命名会话" : s.Title;
+                        string line = "    ● " + title + "    99小时";
+                        widest = Math.Max(widest, (int)Math.Ceiling(g.MeasureString(line, titleFont).Width) + 50);
+                    }
+                }
+
+                if (widest <= 0) return minW;
+                return Math.Max(minW, Math.Min(widest, maxW));
+            }
+        }
+
+        /// <summary>
+        /// 智能定位（M4）：靠右向左展、靠左向右展，边缘贴屏幕。
+        /// </summary>
+        private Point ComputeSmartLocation(int w, int h, Rectangle wa)
+        {
+            Rectangle anchor = _hasCollapsedRect ? _collapsedRect : Bounds;
+            int ax = anchor.X;
+            int aw = anchor.Width;
+            int ay = anchor.Y;
+
+            bool nearRight = (wa.Right - (ax + aw)) < (ax - wa.Left);
+
+            int x;
+            if (nearRight)
+            {
+                // 靠右：展开窗右边缘 = 胶囊右边缘
+                x = ax + aw - w;
+            }
+            else
+            {
+                // 靠左：展开窗左边缘 = 胶囊左边缘
+                x = ax;
+            }
+
+            // 贴边夹取
+            if (x + w > wa.Right) x = wa.Right - w;
+            if (x < wa.Left) x = wa.Left;
+
+            // 垂直：保持胶囊顶部
+            int y = ay;
+            if (y + h > wa.Bottom) y = wa.Bottom - h;
+            if (y < wa.Top) y = wa.Top;
+
+            return new Point(x, y);
+        }
+
+        /// <summary>把当前窗口夹到工作区内。</summary>
+        private void ClampToWorkArea()
+        {
+            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            int x = Location.X;
+            int y = Location.Y;
+            if (x + Width > wa.Right) x = wa.Right - Width;
+            if (x < wa.Left) x = wa.Left;
+            if (y + Height > wa.Bottom) y = wa.Bottom - Height;
+            if (y < wa.Top) y = wa.Top;
+            if (x != Location.X || y != Location.Y) Location = new Point(x, y);
+        }
+
+        /// <summary>
+        /// 收起。
+        ///
+        /// ⚠ 还原到展开前的位置尺寸（含拖动后的新位置）。
+        /// </summary>
         private void Collapse()
         {
             _expanded = false;
-            _expandedWorkspace = null;
-            _hoverIndex = -1;            // ⚠ 清掉悬停索引
-            ApplySize(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight);
-            LogMsg("[widget] 收起 → " + Width + "x" + Height);
+            _openWorkspaces.Clear();
+            _scrollOffset = 0;
+            _hoverIndex = -1;
+
+            if (_hasCollapsedRect)
+            {
+                // 还原位置尺寸
+                Size = _collapsedRect.Size;
+                Location = _collapsedRect.Location;
+                _hasCollapsedRect = false;
+                ApplyRegionOnly(Width, Height);
+            }
+            else
+            {
+                ApplySize(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight);
+            }
+
+            LogMsg("[widget] 收起 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");
         }
 
         /// <summary>
@@ -763,27 +1125,50 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>只重设圆角 Region + 重绘（不改尺寸，收起还原时用）。</summary>
+        private void ApplyRegionOnly(int w, int h)
+        {
+            try
+            {
+                if (_appearance.CornerRadius > 0)
+                {
+                    using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
+                    {
+                        Region = new Region(path);
+                    }
+                }
+                else
+                {
+                    Region = null;
+                }
+                Render.ResetFingerprint();
+                Invalidate();
+                Update();
+            }
+            catch (Exception ex)
+            {
+                LogMsg("[widget] 改 Region 失败：" + ex.Message);
+            }
+        }
+
         /// <summary>点会话行 → 写命令 + 唤 DSH + 收起。</summary>
         private void JumpToSession(string sessionId)
         {
             try
             {
                 string cmdPath = Path.Combine(_dataDir, "command.json");
-                CommandWriter.Write(cmdPath, sessionId);
 
-                // 唤 DSH 到前台（解除渲染节流）
-                try
+                // ① 先激活 DSH 窗口（替代无效的 dsh://open）
+                //    最小化时页面被节流，激活后定时器恢复，命令才会被及时消费。
+                bool activated = Interact.ActivateDsh();
+                if (activated)
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "dsh://open",
-                        UseShellExecute = true,
-                    });
+                    Thread.Sleep(300);   // 等页面恢复
                 }
-                catch
-                {
-                    // 唤不起来也不影响命令写入
-                }
+
+                // ② 写命令
+                CommandWriter.Write(cmdPath, sessionId);
+                LogMsg("[widget] 跳转 pid 激活=" + activated + " session=" + sessionId);
 
                 Collapse();
             }
@@ -792,6 +1177,7 @@ namespace StatusWidget
                 LogMsg("[widget] 跳转失败：" + ex.Message);
             }
         }
+
 
         // ══ 位置 ══════════════════════════════════════════════
 
@@ -846,7 +1232,11 @@ namespace StatusWidget
                     + ",\"scope\":\"" + SCOPE + "\"}";
                 File.WriteAllText(lockPath, json);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // ⚠ 失败写进日志（会走 Log 的 TEMP 兜底）
+                Log(_dataDir, "[widget] WriteLock 失败: " + ex.GetType().Name + ": " + ex.Message);
+            }
         }
 
         private static long FileMtime(string path)
@@ -864,14 +1254,47 @@ namespace StatusWidget
             Log(_dataDir, message);
         }
 
+        /// <summary>
+        /// 写日志。
+        ///
+        /// ⚠ 三级兜底：
+        ///   ① 数据目录 widget.log
+        ///   ② %TEMP%\dsh-status-widget-fallback.log
+        ///   ③ exe 同目录 widget.log（最后手段）
+        /// </summary>
         private static void Log(string dataDir, string message)
         {
+            string line = DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine;
+            string err1 = null, err2 = null;
+
+            // ① 数据目录
             try
             {
-                string logPath = Path.Combine(dataDir, "widget.log");
-                File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine);
+                string logPath = Path.Combine(dataDir ?? "", "widget.log");
+                File.AppendAllText(logPath, line);
+                return;
             }
-            catch { }
+            catch (Exception ex) { err1 = ex.GetType().Name + ": " + ex.Message; }
+
+            // ② TEMP
+            try
+            {
+                string fallback = Path.Combine(Path.GetTempPath(), "dsh-status-widget-fallback.log");
+                File.AppendAllText(fallback,
+                    line + "  [主路径失败 dataDir=[" + (dataDir ?? "<null>") + "]] " + err1 + Environment.NewLine);
+                return;
+            }
+            catch (Exception ex) { err2 = ex.GetType().Name + ": " + ex.Message; }
+
+            // ③ exe 同目录（最后手段）
+            try
+            {
+                string exeDir = Path.GetDirectoryName(
+                    System.Reflection.Assembly.GetExecutingAssembly().Location) ?? ".";
+                File.AppendAllText(Path.Combine(exeDir, "widget.log"),
+                    line + "  [前两级都失败] " + err1 + " || " + err2 + Environment.NewLine);
+            }
+            catch { /* 彻底没辙 */ }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

@@ -80,10 +80,15 @@ namespace StatusWidget
         ///
         /// ⚠ 实测教训：不同版本/渠道的浏览器进程名有差异（如 msedge / microsoftedge），
         ///   纯精确匹配会漏，导致「浏览器全屏看视频」被判成「打游戏」。
+        ///
+        /// ⚠⚠ 但不能放 "explorer"：`explorer.exe`（Windows 资源管理器）会命中，
+        ///   导致「资源管理器全屏」被判成「浏览器看视频」→ 无端静音（真踩到）。
+        ///   IE 的进程名是 `iexplore`，写全才有意义。
         /// </summary>
         private static readonly string[] BrowserHints =
         {
-            "chrome", "msedge", "edge", "firefox", "browser", "explorer", "quark",
+            "chrome", "msedge", "microsoftedge", "firefox", "iexplore",
+            "browser", "quark",
         };
 
         /// <summary>游戏平台/启动器特征（小写子串匹配）</summary>
@@ -179,37 +184,42 @@ namespace StatusWidget
             // ⚠ 实测教训：浏览器全屏时 SHQueryUserNotificationState 也会返回 2 或 5，
             //   如果先判 API 就会把「看视频」误判成「打游戏」→ 胶囊被隐藏且只降音量。
             //   所以**浏览器白名单必须排在 state 判断之前**。
+            //
+            // ⚠ 第二个教训：`explorer.exe` 曾被 BrowserHints 的 "explorer" 命中，
+            //   导致资源管理器全屏被当成「看视频」而无端静音。
+            //   所以「永不算游戏/浏览器的进程」必须在浏览器判断**之前**先排除。
 
-            // ① 浏览器全屏 → video（最优先，用户眼睛在屏幕上）
+            // ① 自有/工具类进程（DSH、编辑器、终端、资源管理器）→ 一律 normal
+            //    （这些进程全屏也不该静音、更不该隐藏胶囊）
+            if (neverGame)
+            {
+                return Make(result, Normal, "never-game:" + fg.ProcessName);
+            }
+
+            // ② 浏览器全屏 → video（用户眼睛在屏幕上）
             if (fg.IsFullscreen && IsBrowser(fg.ProcessName))
             {
                 return Make(result, Video, "browser-fullscreen:" + fg.ProcessName);
             }
 
-            // ② 浏览器非全屏 → normal（浏览器永远不算游戏）
+            // ③ 浏览器非全屏 → normal（浏览器永远不算游戏）
             if (IsBrowser(fg.ProcessName))
             {
                 return Make(result, Normal, "browser-windowed:" + fg.ProcessName);
             }
 
-            // ③ 专注助手（state==5）→ dnd（排除自有进程，见坑 11）
-            if (state == 5 && !neverGame)
+            // ④ 专注助手（state==5）→ dnd
+            if (state == 5)
             {
                 return Make(result, Dnd, "notification-state-5-quiet");
             }
 
-            // ④ D3D 独占全屏（state==2）→ game（必须同时真全屏 + 非自有进程）
-            if (state == 2 && fg.IsFullscreen && !neverGame)
+            // ⑤ D3D 独占全屏（state==2）→ game（必须同时真全屏）
+            if (state == 2 && fg.IsFullscreen)
             {
                 // ⚠ reason 带上进程名，便于排查「浏览器没被识别」
                 return Make(result, Game, "d3d-exclusive-fullscreen:" + (fg.ProcessName ?? "?")
                     + ":fullscreen=" + fg.IsFullscreen + ":caption=" + fg.HasCaption);
-            }
-
-            // ⑤ 永不算游戏的进程 → normal
-            if (neverGame)
-            {
-                return Make(result, Normal, "never-game:" + fg.ProcessName);
             }
 
             // ⑥ 游戏黑名单

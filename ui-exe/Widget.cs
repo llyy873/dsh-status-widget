@@ -244,6 +244,7 @@ namespace StatusWidget
             }
         }
 
+
         /// <summary>用 GraphicsPath 裁剪圆角（DWM 圆角失败时的回退）。</summary>
         private void ApplyRegionClip()
         {

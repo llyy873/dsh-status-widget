@@ -60,6 +60,7 @@ window.__ModuleLoader__.load({
       colorDark: '深色主题',
       colorHint: '圆点与文字用这里的颜色。深色主题目前仅在系统深色模式下生效（待实现）。',
       theme: '视觉主题',
+      themeCustom: '自定义',
       resetAll: '恢复默认',
       resetHint: '把所有设置恢复成默认值',
       resetConfirm: '确定把所有设置恢复成默认值吗？',
@@ -109,6 +110,7 @@ window.__ModuleLoader__.load({
       colorDark: 'Dark theme',
       colorHint: 'Dots and text use these colors. The dark palette only applies in system dark mode (not implemented yet).',
       theme: 'Visual theme',
+      themeCustom: 'Custom',
       resetAll: 'Restore defaults',
       resetHint: 'Reset every setting to its default value',
       resetConfirm: 'Reset all settings to their defaults?',
@@ -431,6 +433,22 @@ window.__ModuleLoader__.load({
       const [settings, setSettings] = React.useState(null)
       const [loading, setLoading] = React.useState(true)
       const [error, setError] = React.useState(null)
+      // 主题预设（从 GET /themes 拉，用于「选主题=写入预设值」）
+      const [themePresets, setThemePresets] = React.useState(null)
+
+      // 读主题预设（只读一次）
+      React.useEffect(() => {
+        let cancelled = false
+        void (async () => {
+          try {
+            const res = await fetch('/dsh-status-widget/themes', { credentials: 'include' })
+            if (!res.ok) return
+            const value = await res.json()
+            if (!cancelled) setThemePresets(value ?? null)
+          } catch { /* 拿不到就退回只改 theme 名 */ }
+        })()
+        return () => { cancelled = true }
+      }, [])
 
       // 读设置
       React.useEffect(() => {
@@ -502,6 +520,46 @@ window.__ModuleLoader__.load({
       const edgeCfg = s.edge ?? {}
       const doneLingerMin = Math.round((s.doneLingerMs ?? 120000) / 60000)
 
+      /**
+       * 改外观单项：同时判断主题是否该变「自定义」。
+       *
+       * ⚠ 文档 §58：选主题后手改任一项 → 下拉框变「自定义」。
+       *   改回预设值时保持原主题。
+       *
+       * ⚠ client.js 是 __ModuleLoader__ 包装，不能 import lib/core/theme.js，
+       *   所以预设从 GET /themes 拉，判断逻辑在本地（很简单，不值得重复太多）。
+       */
+      const setAppearance = (patchAppearance) => {
+        const curTheme = s.theme ?? 'macos'
+        const preset = themePresets?.[curTheme]
+        let nextTheme = 'custom'
+
+        if (preset && preset.appearance) {
+          let same = true
+          for (const key of Object.keys(patchAppearance)) {
+            if (patchAppearance[key] !== preset.appearance[key]) { same = false; break }
+          }
+          if (same) nextTheme = curTheme
+        }
+
+        patch({ appearance: patchAppearance, theme: nextTheme })
+      }
+
+      /**
+       * 选主题：一次性写入 theme + 预设 appearance + 动画时长。
+       */
+      const selectTheme = (name) => {
+        if (name === 'custom') { patch({ theme: 'custom' }); return }
+
+        const preset = themePresets?.[name]
+        if (!preset) { patch({ theme: name }); return }
+
+        const p = { theme: name }
+        if (preset.appearance) p.appearance = { ...preset.appearance }
+        if (Number.isFinite(preset.expandedAnimMs)) p.expanded = { animMs: preset.expandedAnimMs }
+        patch(p)
+      }
+
       return h('div', {
         style: {
           // ⚠ main 面板没有内边距，自己加
@@ -570,17 +628,22 @@ window.__ModuleLoader__.load({
         // ── 组 4：外观 ──
         group(dict.groupAppearance, [
           selectRow(dict.theme, s.theme ?? 'macos',
-            [['macos', 'macOS'], ['default', 'Default'], ['minimal', 'Minimal']],
-            v => patch({ theme: v })),
+            [
+              ['macos', 'macOS'],
+              ['default', 'Default'],
+              ['minimal', 'Minimal'],
+              ['custom', dict.themeCustom],
+            ],
+            v => selectTheme(v)),
           textRow(dict.fontFamily, appearance.fontFamily ?? 'Segoe UI',
-            v => patch({ appearance: { fontFamily: v } })),
+            v => setAppearance({ fontFamily: v })),
           stepper(dict.cornerRadius, appearance.cornerRadius ?? 16, 0, 24, dict.px,
-            v => patch({ appearance: { cornerRadius: v } })),
+            v => setAppearance({ cornerRadius: v })),
           stepper(dict.dotSize, appearance.dotSize ?? 6, 4, 12, dict.px,
-            v => patch({ appearance: { dotSize: v } })),
+            v => setAppearance({ dotSize: v })),
           selectRow(dict.backdrop, appearance.backdrop ?? 'acrylic',
             [['acrylic', 'Acrylic'], ['mica', 'Mica'], ['solid', 'Solid']],
-            v => patch({ appearance: { backdrop: v } })),
+            v => setAppearance({ backdrop: v })),
           hint(dict.hint),
         ]),
 

@@ -12,7 +12,7 @@ import {
   snapToEdge,
   hiddenPosition,
 } from '../lib/core/geometry.js'
-import { applyAppearance, resolveTheme, themeAfterEdit } from '../lib/core/theme.js'
+import { applyAppearance, resolveTheme, themeAfterEdit, themePatch, THEME_PRESETS } from '../lib/core/theme.js'
 import {
   POWER_MODES,
   MODE_DEFAULTS,
@@ -143,16 +143,50 @@ test('T-2 applyAppearance 有预设时覆盖', () => {
   assert.equal(r.dotSize, 6, '未覆盖的键要保留')
 })
 
-test('T-3 resolveTheme v1 恒返回 null（用默认值）', () => {
-  assert.equal(resolveTheme('macos'), null)
-  assert.equal(resolveTheme('default'), null)
-  assert.equal(resolveTheme('custom'), null)
+test('T-3 resolveTheme 内置 3 套预设 + custom 返回 null', () => {
+  const macos = resolveTheme('macos')
+  assert.ok(macos, 'macos 应有预设')
+  assert.equal(macos.appearance.cornerRadius, 16)
+  assert.ok(resolveTheme('default'))
+  assert.ok(resolveTheme('minimal'))
+  assert.equal(resolveTheme('custom'), null, 'custom 不应用预设')
+  assert.equal(resolveTheme('不存在的主题'), null)
 })
 
 test('T-4 themeAfterEdit 改单项 → custom', () => {
-  assert.equal(themeAfterEdit('macos', 'cornerRadius'), 'custom')
-  assert.equal(themeAfterEdit('custom', 'cornerRadius'), 'custom')
-  assert.equal(themeAfterEdit('macos', null), 'macos')
+  // 改圆角到非预设值 → custom
+  assert.equal(
+    themeAfterEdit('macos', THEME_PRESETS.macos.appearance, { cornerRadius: 20 }),
+    'custom',
+  )
+  // 改回预设值 → 保持原主题
+  assert.equal(
+    themeAfterEdit('macos', THEME_PRESETS.macos.appearance, { cornerRadius: 16 }),
+    'macos',
+  )
+  // 本来就是 custom → 还是 custom
+  assert.equal(themeAfterEdit('custom', {}, { cornerRadius: 10 }), 'custom')
+  // 空 patch → 保持
+  assert.equal(themeAfterEdit('macos', THEME_PRESETS.macos.appearance, {}), 'macos')
+})
+
+test('T-5 themePatch 选主题写 theme + appearance + 动画', () => {
+  const p = themePatch('minimal', {})
+  assert.equal(p.theme, 'minimal')
+  assert.equal(p.appearance.cornerRadius, 4)
+  assert.equal(p.appearance.backdrop, 'solid')
+  assert.equal(p.expanded.animMs, 0)
+})
+
+test('T-6 THEME_PRESETS 三套都含完整 appearance', () => {
+  for (const name of ['macos', 'default', 'minimal']) {
+    const preset = THEME_PRESETS[name]
+    assert.ok(preset, `${name} 应存在`)
+    assert.equal(typeof preset.appearance.cornerRadius, 'number')
+    assert.equal(typeof preset.appearance.dotSize, 'number')
+    assert.ok(typeof preset.appearance.backdrop === 'string')
+    assert.ok(typeof preset.appearance.fontFamily === 'string')
+  }
 })
 
 // ══ powermode ════════════════════════════════════════════

@@ -7,6 +7,7 @@
 using System;
 using System.IO;
 using System.Media;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace StatusWidget
@@ -15,8 +16,8 @@ namespace StatusWidget
     /// 声音播放。
     ///
     /// 播放策略（按优先级）：
-    ///   ① 有音频文件（config.Audio != null）→ 播文件（等 audio.js 实现后启用）
-    ///   ② 无文件但 volume &gt; 0 → **内存生成 WAV** + SoundPlayer（支持音量）
+    ///   ① 有导入的音频文件 → 播文件（wav 用 SoundPlayer，mp3/wma 用 mciSendString）
+    ///   ② 无文件但 volume &gt; 0 → 内存生成 WAV + SoundPlayer（支持音量）
     ///   ③ WAV 失败 → 退回 Console.Beep（无音量，但不哑）
     ///
     /// ⚠ Console.Beep 只出现在本文件的 PlayBeepFallback 里一处。
@@ -27,8 +28,16 @@ namespace StatusWidget
         /// <summary>是否静音（由 powermode 决定）。</summary>
         public static bool Silent = false;
 
+        /// <summary>声音文件所在目录（由 Widget 在启动时设）</summary>
+        public static string SoundsDir = null;
+
         /// <summary>采样率（Hz）</summary>
         private const int SampleRate = 44100;
+
+        // ── mciSendString（mp3/wma 播放）──
+        [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+        private static extern int mciSendString(string command, System.Text.StringBuilder buffer,
+            int bufferSize, IntPtr hwndCallback);
 
         /// <summary>
         /// 播放某个槽位的声音。
@@ -36,7 +45,7 @@ namespace StatusWidget
         /// ⚠ 三档音量独立（blocked / done / error 各有 volume）。
         /// </summary>
         /// <param name="slot">blocked / approval / question / done / error</param>
-        /// <param name="a">外观配置（含 beep 序列 + 三档音量）</param>
+        /// <param name="a">外观配置（含 beep 序列 + 三档音量 + 音频文件名）</param>
         public static void PlaySound(string slot, Appearance a)
         {
             if (a == null || !a.SoundEnabled) return;
@@ -44,6 +53,7 @@ namespace StatusWidget
 
             int[] beep = null;
             double volume = 0.6;
+            string audioFile = null;
 
             switch (slot)
             {
@@ -52,31 +62,100 @@ namespace StatusWidget
                 case "question":
                     beep = a.BeepBlocked;
                     volume = a.VolumeBlocked;
+                    audioFile = a.AudioBlocked;
                     break;
                 case "done":
                     beep = a.BeepDone;
                     volume = a.VolumeDone;
+                    audioFile = a.AudioDone;
                     break;
                 case "error":
                     beep = a.BeepError;
                     volume = a.VolumeError;
+                    audioFile = a.AudioError;
                     break;
                 default:
                     return;
             }
 
-            if (beep == null || beep.Length < 2) return;
-
             // 音量 0（或极小）→ 静音
             if (volume <= 0.02) return;
 
-            int[] copy = (int[])beep.Clone();
             double vol = Math.Max(0.02, Math.Min(1.0, volume));
+            int[] copy = beep == null ? null : (int[])beep.Clone();
+            string file = audioFile;
 
-            // 放后台线程（SoundPlayer.PlaySync 同步阻塞）
-            var thread = new Thread(() => PlaySequence(copy, vol));
+            var thread = new Thread(() =>
+            {
+                // ① 有音频文件 → 播文件
+                if (!string.IsNullOrEmpty(file) && PlayAudioFile(file, vol)) return;
+
+                // ② 默认提示音（内存 WAV）
+                if (copy != null && copy.Length >= 2) PlaySequence(copy, vol);
+            });
             thread.IsBackground = true;
             thread.Start();
+        }
+
+        /// <summary>
+        /// 播放导入的音频文件。
+        ///
+        /// ⚠ wav → SoundPlayer（可靠）；mp3/wma → mciSendString。
+        /// ⚠ 文件不存在返回 false（退回默认提示音）。
+        /// </summary>
+        private static bool PlayAudioFile(string fileName, double volume)
+        {
+            try
+            {
+                string dir = string.IsNullOrEmpty(SoundsDir) ? "." : SoundsDir;
+                string full = Path.Combine(dir, fileName);
+                if (!File.Exists(full)) return false;
+
+                string ext = Path.GetExtension(full).ToLowerInvariant();
+
+                if (ext == ".wav")
+                {
+                    // SoundPlayer 不支持音量，只能按原音量播
+                    using (var player = new SoundPlayer(full))
+                    {
+                        player.PlaySync();
+                    }
+                    return true;
+                }
+
+                // mp3 / wma → MCI
+                return PlayWithMci(full, volume);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>用 MCI 播放 mp3/wma（支持音量 0-1000）。</summary>
+        private static bool PlayWithMci(string fullPath, double volume)
+        {
+            string alias = "dshsw" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            try
+            {
+                int rc = mciSendString("open \"" + fullPath + "\" type mpegvideo alias " + alias, null, 0, IntPtr.Zero);
+                if (rc != 0) return false;
+
+                // 音量 0-1000
+                int vol = (int)Math.Round(Math.Max(0, Math.Min(1, volume)) * 1000);
+                mciSendString("setaudio " + alias + " volume to " + vol, null, 0, IntPtr.Zero);
+
+                rc = mciSendString("play " + alias + " wait", null, 0, IntPtr.Zero);
+                return rc == 0;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { mciSendString("close " + alias, null, 0, IntPtr.Zero); } catch { }
+            }
         }
 
         /// <summary>

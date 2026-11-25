@@ -228,6 +228,9 @@ namespace StatusWidget
         {
             _dataDir = dataDir;
 
+            // ⚠ 告诉 Audio 去哪里找导入的音频文件（{dataDir}\sounds）
+            try { Audio.SoundsDir = Path.Combine(dataDir ?? "", "sounds"); } catch { }
+
             // ⚠ AutoScaleMode.None：不让 WinForms 按 DPI 自动缩放
             //   否则 Size = 160x32 会被当成逻辑像素，实际显示 128x26（125% 缩放下）
             //   我们要「物理像素精确控制」，所以关掉自动缩放。

@@ -130,6 +130,15 @@ namespace StatusWidget
         public double VolumeDone = 0.6;
         public double VolumeError = 0.6;
 
+        /// <summary>
+        /// 三档音频文件名（如 "done.mp3"；null = 用默认提示音）。
+        ///
+        /// ⚠ 文件放在 {dataDir}\sounds\{slot}.{ext}
+        /// </summary>
+        public string AudioBlocked = null;
+        public string AudioDone = null;
+        public string AudioError = null;
+
         // ── 贴边隐藏（settings.edge）──
         public bool EdgeEnabled = true;
         public int EdgeThreshold = 12;
@@ -319,6 +328,10 @@ namespace StatusWidget
                     a.VolumeBlocked = GetSlotVolume(sound, "blocked", a.VolumeBlocked);
                     a.VolumeDone = GetSlotVolume(sound, "done", a.VolumeDone);
                     a.VolumeError = GetSlotVolume(sound, "error", a.VolumeError);
+                    // 三档音频文件名（null = 用默认提示音）
+                    a.AudioBlocked = GetSlotAudio(sound, "blocked", a.AudioBlocked);
+                    a.AudioDone = GetSlotAudio(sound, "done", a.AudioDone);
+                    a.AudioError = GetSlotAudio(sound, "error", a.AudioError);
                 }
 
                 // 贴边隐藏（settings.edge）
@@ -486,6 +499,15 @@ namespace StatusWidget
             if (v < 0) return 0;
             if (v > 1) return 1;
             return v;
+        }
+
+        /// <summary>读某个声音槽位的音频文件名（null = 用默认提示音）。</summary>
+        private static string GetSlotAudio(Dictionary<string, object> sound, string slot, string fallback)
+        {
+            Dictionary<string, object> s = GetDict(sound, slot);
+            if (s == null) return fallback;
+            string name = GetString(s, "audio", fallback);
+            return string.IsNullOrWhiteSpace(name) ? null : name;
         }
     }
 

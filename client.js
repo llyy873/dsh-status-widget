@@ -72,7 +72,11 @@ window.__ModuleLoader__.load({
       soundBlocked: '等审批音量',
       soundDone: '完成音量',
       soundError: '报错音量',
-      soundHint: '三档音量独立。0% = 该档静音。声音用内存生成的 WAV 播放，拖动滑杆停手约 0.4 秒后保存。',
+      soundHint: '导入 wav/mp3/wma（≤2MB）替代默认提示音；0% 音量 = 该档静音。导入后立刻本地试听一次。',
+      audioNone: '未导入（用默认音）',
+      audioImport: '导入',
+      audioDelete: '删除',
+      volumeSuffix: '音量',
       cornerRadius: '圆角',
       dotSize: '状态点大小',
       fontFamily: '字体',
@@ -122,7 +126,11 @@ window.__ModuleLoader__.load({
       soundBlocked: 'Blocked volume',
       soundDone: 'Done volume',
       soundError: 'Error volume',
-      soundHint: 'Three independent volumes. 0% mutes that slot. Sounds play from an in-memory WAV; the slider saves about 0.4s after you stop dragging.',
+      soundHint: 'Import wav/mp3/wma (max 2MB) to replace the default tone; 0% mutes that slot. Imported files play once locally right after upload.',
+      audioNone: 'Not imported (default tone)',
+      audioImport: 'Import',
+      audioDelete: 'Remove',
+      volumeSuffix: ' volume',
       cornerRadius: 'Corner radius',
       dotSize: 'Dot size',
       fontFamily: 'Font family',
@@ -435,19 +443,34 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState(null)
       // 主题预设（从 GET /themes 拉，用于「选主题=写入预设值」）
       const [themePresets, setThemePresets] = React.useState(null)
+      // 三档音频文件名（从 GET /audio 拉）
+      const [audioFiles, setAudioFiles] = React.useState(null)
 
-      // 读主题预设（只读一次）
+      // 读主题预设 + 当前音频文件（各一次）
       React.useEffect(() => {
         let cancelled = false
         void (async () => {
           try {
             const res = await fetch('/dsh-status-widget/themes', { credentials: 'include' })
-            if (!res.ok) return
-            const value = await res.json()
-            if (!cancelled) setThemePresets(value ?? null)
+            if (res.ok) {
+              const value = await res.json()
+              if (!cancelled) setThemePresets(value ?? null)
+            }
           } catch { /* 拿不到就退回只改 theme 名 */ }
+          try {
+            const res2 = await fetch('/dsh-status-widget/audio', { credentials: 'include' })
+            if (res2.ok) {
+              const value2 = await res2.json()
+              if (!cancelled) setAudioFiles(value2 ?? null)
+            }
+          } catch { /* 忽略 */ }
         })()
         return () => { cancelled = true }
+      }, [])
+
+      /** 音频导入/删除后更新本地状态。 */
+      const setAudioFile = React.useCallback((slot, name) => {
+        setAudioFiles(prev => ({ ...(prev ?? {}), [slot]: name }))
       }, [])
 
       // 读设置
@@ -616,12 +639,20 @@ window.__ModuleLoader__.load({
         // ── 组 3：声音 ──
         group(dict.groupSound, [
           toggle(dict.soundEnabled, sound.enabled !== false, v => patch({ sound: { enabled: v } })),
-          volumeRow(dict.soundBlocked, sound.blocked?.volume ?? 0.6,
+
+          // 每档：音频文件（导入/删除）+ 音量
+          audioRow(dict.soundBlocked, 'blocked', audioFiles?.blocked ?? sound.blocked?.audio ?? null, v => setAudioFile('blocked', v)),
+          volumeRow(dict.soundBlocked + dict.volumeSuffix, sound.blocked?.volume ?? 0.6,
             v => patch({ sound: { blocked: { volume: v } } }), sound.enabled === false),
-          volumeRow(dict.soundDone, sound.done?.volume ?? 0.6,
+
+          audioRow(dict.soundDone, 'done', audioFiles?.done ?? sound.done?.audio ?? null, v => setAudioFile('done', v)),
+          volumeRow(dict.soundDone + dict.volumeSuffix, sound.done?.volume ?? 0.6,
             v => patch({ sound: { done: { volume: v } } }), sound.enabled === false),
-          volumeRow(dict.soundError, sound.error?.volume ?? 0.6,
+
+          audioRow(dict.soundError, 'error', audioFiles?.error ?? sound.error?.audio ?? null, v => setAudioFile('error', v)),
+          volumeRow(dict.soundError + dict.volumeSuffix, sound.error?.volume ?? 0.6,
             v => patch({ sound: { error: { volume: v } } }), sound.enabled === false),
+
           hint(dict.soundHint),
         ]),
 
@@ -859,6 +890,126 @@ window.__ModuleLoader__.load({
     /** 生成音量行的元素（供 group 用）。 */
     function volumeRow(label, value, onChange, muted) {
       return h(VolumeRow, { key: label, label, value, onChange, muted })
+    }
+
+    /**
+     * 音频行（**React 组件**）：文件名 + 导入/试听/删除。
+     *
+     * ⚠ 独立组件（同 ColorRow/VolumeRow）：内部用 useState/useRef → 必须
+     *   通过 h(AudioRow, props) 调用，不能当普通函数调（否则 React #310）。
+     *
+     * 上传协议（不用 multipart，省解析）：
+     *   POST /audio?slot=done, header x-filename, body = 原始二进制
+     */
+    function AudioRow({ label, slot, currentName, onChanged, dict }) {
+      const [busy, setBusy] = React.useState(false)
+      const [err, setErr] = React.useState(null)
+      const [localName, setLocalName] = React.useState(currentName ?? null)
+      const inputRef = React.useRef(null)
+      const audioRef = React.useRef(null)
+
+      React.useEffect(() => { setLocalName(currentName ?? null) }, [currentName])
+
+      const upload = async (file) => {
+        if (!file) return
+        setBusy(true)
+        setErr(null)
+        try {
+          const res = await fetch(`/dsh-status-widget/audio?slot=${slot}`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'x-filename': file.name,
+              'content-type': 'application/octet-stream',
+            },
+            body: file,
+          })
+          const body = await res.json().catch(() => ({}))
+          if (!res.ok) {
+            setErr(body?.message ?? `HTTP ${res.status}`)
+            return
+          }
+          setLocalName(body.filename ?? null)
+          onChanged?.(body.filename ?? null)
+          // 本地试听（不依赖服务端拉流）
+          try {
+            if (audioRef.current) { audioRef.current.pause() }
+            const url = URL.createObjectURL(file)
+            const au = new Audio(url)
+            audioRef.current = au
+            au.volume = 0.6
+            void au.play().catch(() => {})
+            au.onended = () => URL.revokeObjectURL(url)
+          } catch { /* 试听失败不影响导入 */ }
+        } catch (e) {
+          setErr(String(e?.message ?? e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const remove = async () => {
+        setBusy(true)
+        setErr(null)
+        try {
+          const res = await fetch(`/dsh-status-widget/audio?slot=${slot}`, {
+            method: 'DELETE',
+            credentials: 'include',
+          })
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}))
+            setErr(body?.message ?? `HTTP ${res.status}`)
+            return
+          }
+          setLocalName(null)
+          onChanged?.(null)
+        } catch (e) {
+          setErr(String(e?.message ?? e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const btnStyle = {
+        padding: '4px 10px',
+        fontSize: 12,
+        borderRadius: 6,
+        border: '1px solid var(--dsw-alias-border-l2, #ddd)',
+        background: 'transparent',
+        color: 'inherit',
+        cursor: busy ? 'default' : 'pointer',
+        opacity: busy ? 0.5 : 1,
+      }
+
+      return h('div', { style: { ...ROW, flexDirection: 'column', alignItems: 'stretch', gap: 6 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('div', { style: ROW_TEXT }, label),
+          h('span', { style: { fontSize: 12, opacity: 0.65, marginRight: 6 } },
+            localName ?? dict.audioNone),
+          h('input', {
+            type: 'file',
+            accept: '.wav,.mp3,.wma,audio/*',
+            ref: inputRef,
+            style: { display: 'none' },
+            onChange: e => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              void upload(f)
+            },
+          }),
+          h('button', { type: 'button', style: btnStyle, disabled: busy,
+            onClick: () => inputRef.current?.click?.() }, dict.audioImport),
+          localName
+            ? h('button', { type: 'button', style: btnStyle, disabled: busy, onClick: remove }, dict.audioDelete)
+            : null,
+        ),
+        err ? h('div', { style: { fontSize: 12, color: '#c00' } }, err) : null,
+      )
+    }
+
+    /** 生成音频行的元素。 */
+    function audioRow(label, slot, currentName, onChanged) {
+      return h(AudioRow, { key: slot, label, slot, currentName, onChanged, dict })
     }
 
     function toggle(label, checked, onChange) {

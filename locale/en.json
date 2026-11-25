@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Work status",
+    "description": "Shows what the current session is doing in the header: running, blocked on approval or a question, done, or unfinished — with elapsed time and a click-through detail."
+  }
+}

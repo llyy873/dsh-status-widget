@@ -1,0 +1,179 @@
+// @impl v1-full
+// @fill 完整实现（空壳接口契约测试）
+// @why  v1 验收 66/80：空壳必须接口完整、validate 已实现、save/remove 抛 NotImplemented
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { createLeakLog } from '../lib/io/leaklog.js'
+import { createAudio, AUDIO_EXTS, MAX_AUDIO_BYTES } from '../lib/io/audio.js'
+
+/** 假 fs */
+function createFakeFs() {
+  const files = new Map()
+  let clock = 1000
+  return {
+    files,
+    async writeFile(path, data) { clock += 1; files.set(path, { data: String(data), mtime: clock }) },
+    async appendFile(path, data) {
+      clock += 1
+      const prev = files.get(path)?.data ?? ''
+      files.set(path, { data: prev + String(data), mtime: clock })
+    },
+    async readFile(path) {
+      const f = files.get(path)
+      if (!f) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e }
+      return f.data
+    },
+    async rename(from, to) {
+      const f = files.get(from)
+      if (!f) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e }
+      files.set(to, f); files.delete(from)
+    },
+    async unlink(path) { files.delete(path) },
+    async stat(path) {
+      const f = files.get(path)
+      if (!f) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e }
+      return { mtimeMs: f.mtime, size: f.data.length }
+    },
+  }
+}
+
+// ══ leaklog（空壳：只 append 不滚动）══════════════════════
+
+test('LK-1 append 写一行 JSON Lines', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log', now: () => 12345 })
+  await log.append({ private: 25.3, handles: 300 })
+
+  const content = fs.files.get('/leak.log').data
+  const line = JSON.parse(content.trim())
+  assert.equal(line.private, 25.3)
+  assert.equal(line.handles, 300)
+  assert.equal(line.at, 12345, '应自动加时间戳')
+})
+
+test('LK-2 append 多次是追加不是覆盖', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log', now: () => 1 })
+  await log.append({ n: 1 })
+  await log.append({ n: 2 })
+
+  const lines = fs.files.get('/leak.log').data.trim().split('\n')
+  assert.equal(lines.length, 2)
+})
+
+test('LK-3 size 返回文件大小', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log' })
+  await log.append({ x: 1 })
+  assert.ok(await log.size() > 0)
+})
+
+test('LK-4 size 文件不存在返回 0（不崩）', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/nope.log' })
+  assert.equal(await log.size(), 0)
+})
+
+test('LK-5 rotate v1 返回 false（空壳契约）', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log' })
+  assert.equal(await log.rotate(), false, 'v1 不滚动')
+})
+
+test('LK-6 config 暴露 maxBytes / keep', () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/x', maxBytes: 100, keep: 3 })
+  assert.equal(log.config.maxBytes, 100)
+  assert.equal(log.config.keep, 3)
+})
+
+test('LK-7 写失败不抛（日志不能影响主流程）', async () => {
+  const fs = createFakeFs()
+  fs.appendFile = async () => { throw new Error('disk full') }
+  fs.writeFile = async () => { throw new Error('disk full') }
+  const log = createLeakLog({ fs, path: '/x' })
+  await assert.doesNotReject(() => log.append({ x: 1 }))
+})
+
+// ══ audio（validate 完整，save/remove 抛 NotImplemented）══
+
+test('AU-1 validate 接受 wav/mp3/wma', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  for (const ext of AUDIO_EXTS) {
+    const r = a.validate({ filename: `x.${ext}`, bytes: 1000 })
+    assert.equal(r.ok, true, `${ext} 应该接受`)
+  }
+})
+
+test('AU-2 validate 大小写不敏感', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  assert.equal(a.validate({ filename: 'X.MP3', bytes: 1000 }).ok, true)
+})
+
+test('AU-3 validate 拒绝不支持的扩展名', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  const r = a.validate({ filename: 'x.txt', bytes: 1000 })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 400)
+})
+
+test('AU-4 validate 拒绝超过 2MB', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  const r = a.validate({ filename: 'x.mp3', bytes: MAX_AUDIO_BYTES + 1 })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 413)
+})
+
+test('AU-5 validate 接受刚好 2MB', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  assert.equal(a.validate({ filename: 'x.mp3', bytes: MAX_AUDIO_BYTES }).ok, true)
+})
+
+test('AU-6 validate 拒绝无效大小', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  assert.equal(a.validate({ filename: 'x.mp3', bytes: 0 }).ok, false)
+  assert.equal(a.validate({ filename: 'x.mp3', bytes: -1 }).ok, false)
+  assert.equal(a.validate({ filename: 'x.mp3', bytes: NaN }).ok, false)
+})
+
+test('AU-7 validate 拒绝无扩展名', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  assert.equal(a.validate({ filename: 'noext', bytes: 1000 }).ok, false)
+})
+
+test('AU-8 save 抛 NotImplemented（v1 契约）', async () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  await assert.rejects(
+    () => a.save('done', 'x.mp3', Buffer.from('x')),
+    /NotImplemented/,
+  )
+})
+
+test('AU-9 remove 抛 NotImplemented（v1 契约）', async () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  await assert.rejects(() => a.remove('done'), /NotImplemented/)
+})
+
+test('AU-10 current v1 恒返回 null', async () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/sounds' })
+  assert.equal(await a.current('done'), null)
+})
+
+test('AU-11 config 暴露配置', () => {
+  const fs = createFakeFs()
+  const a = createAudio({ fs, dir: '/my/sounds' })
+  assert.equal(a.config.dir, '/my/sounds')
+  assert.deepEqual(a.config.exts, AUDIO_EXTS)
+})

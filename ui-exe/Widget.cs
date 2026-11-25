@@ -82,6 +82,26 @@ namespace StatusWidget
         // ── 上一份状态（用于判断翻转）──
         private string _lastCollapsedKey = null;
 
+        // ── 完成徽标 +N（验收 7）──
+        /// <summary>徽标数字（本次批次新增的完成数）</summary>
+        private int _badgeCount = 0;
+
+        /// <summary>徽标显示到什么时候（毫秒时间戳）</summary>
+        private long _badgeUntilMs = 0;
+
+        /// <summary>上一帧的 done 会话 id 集合（用于算「新增」）</summary>
+        private System.Collections.Generic.HashSet<string> _prevDoneIds = null;
+
+        /// <summary>
+        /// 刚完成的会话 id（展开态「闪那一行」用，验收 10）。
+        /// 3 秒后清空。
+        /// </summary>
+        private readonly System.Collections.Generic.HashSet<string> _recentlyDoneIds =
+            new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>_recentlyDoneIds 什么时候过期</summary>
+        private long _recentlyDoneUntilMs = 0;
+
         // ── 拖动 ──
         private bool _dragging = false;
         private bool _pressed = false;
@@ -242,7 +262,7 @@ namespace StatusWidget
 
             // 读配置
             _appearance = JsonReader.ReadAppearance(Path.Combine(_dataDir, "settings.json"));
-            _theme = new Theme(_appearance);
+            _theme = new Theme(_appearance, Theme.IsSystemDark());
 
             // 窗口尺寸（收起态）
             Size = new Size(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight);
@@ -294,11 +314,44 @@ namespace StatusWidget
             try
             {
                 SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+                // ⚠ 系统主题切换监听（深色/浅色跟随）
+                SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             }
             catch (Exception ex)
             {
-                LogMsg("[power] 订阅 PowerModeChanged 失败：" + ex.Message);
+                LogMsg("[power] 订阅系统事件失败：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 系统外观偏好变化（含深色/浅色切换）→ 重建主题。
+        /// </summary>
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category != UserPreferenceCategory.General
+                && e.Category != UserPreferenceCategory.Color
+                && e.Category != UserPreferenceCategory.VisualStyle)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!IsHandleCreated || IsDisposed) return;
+                BeginInvoke((MethodInvoker)(() =>
+                {
+                    try
+                    {
+                        bool dark = Theme.IsSystemDark();
+                        if (_theme != null && _theme.IsDark == dark) return;   // 没变就不重建
+                        RebuildTheme();
+                        try { Backdrop.ApplyDarkMode(Handle, dark); } catch { }
+                        LogMsg("[theme] 系统主题切换 → " + (dark ? "深色" : "浅色"));
+                    }
+                    catch { }
+                }));
+            }
+            catch { }
         }
 
         /// <summary>
@@ -346,7 +399,7 @@ namespace StatusWidget
             // 应用毛玻璃（带降级）
             string applied = Backdrop.Apply(Handle, _appearance.Backdrop, LogMsg);
             Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
-            Backdrop.ApplyDarkMode(Handle, false);
+            Backdrop.ApplyDarkMode(Handle, Theme.IsSystemDark());
 
             // 圆角裁剪（DWM 失败时用）
             if (_appearance.CornerRadius > 0)
@@ -415,6 +468,21 @@ namespace StatusWidget
                 // 闪烁推进
                 UpdateFlash();
 
+                // ⚠ 完成徽标 3 秒后要消失：到期时清掉并重绘一次
+                long nowMs2 = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (_badgeCount > 0 && nowMs2 >= _badgeUntilMs)
+                {
+                    _badgeCount = 0;
+                    Render.ResetFingerprint();
+                    Invalidate();
+                }
+                // ⚠ 行闪烁标记同样 3 秒过期
+                if (_recentlyDoneIds.Count > 0 && nowMs2 >= _recentlyDoneUntilMs)
+                {
+                    _recentlyDoneIds.Clear();
+                    Invalidate();
+                }
+
                 // 性能机制 2：文案没变不重绘
                 if (Render.NeedsRepaint(_snapshot, _snapshot.Collapsed) || _flashing)
                 {
@@ -431,6 +499,9 @@ namespace StatusWidget
         private void DetectTransitions(Snapshot next)
         {
             string key = (next.Collapsed == null || next.Collapsed.ColorKey == null) ? "idle" : next.Collapsed.ColorKey;
+
+            // ⚠ 完成徽标 +N（验收 7）：数本帧新增的 done 会话
+            UpdateDoneBadge(next);
 
             // 第一次快照只建基线，不响不闪
             if (_lastCollapsedKey == null)
@@ -462,6 +533,68 @@ namespace StatusWidget
             }
 
             _lastCollapsedKey = key;
+        }
+
+        /// <summary>
+        /// 更新完成徽标 +N（验收 7）。
+        ///
+        /// 规则：
+        ///   - 本帧新增的 done 会话数计入徽标
+        ///   - 3 秒内再来 → **累加**并重新计时（+2 → +3）
+        ///   - 超过 3 秒 → 徽标消失，下次从 0 重算
+        ///   - 第一帧只建基线不计数
+        /// </summary>
+        private void UpdateDoneBadge(Snapshot next)
+        {
+            var curDone = new System.Collections.Generic.HashSet<string>();
+            if (next != null && next.Sessions != null)
+            {
+                foreach (SessionView s in next.Sessions)
+                {
+                    if (s != null && s.State == "done") curDone.Add(s.Id);
+                }
+            }
+
+            int added = 0;
+            if (_prevDoneIds != null)
+            {
+                foreach (string id in curDone)
+                {
+                    if (!_prevDoneIds.Contains(id))
+                    {
+                        added++;
+                        // ⚠ 记住这些 id：展开态闪「这些行」而不是整块（验收 10）
+                        _recentlyDoneIds.Add(id);
+                    }
+                }
+            }
+            _prevDoneIds = curDone;
+
+            if (added <= 0) return;
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _recentlyDoneUntilMs = now + 3000;   // 3 秒后清空行闪烁标记
+            if (now < _badgeUntilMs)
+            {
+                // 还在显示期 → 累加（+2 → +3）
+                _badgeCount += added;
+            }
+            else
+            {
+                // 过期了 → 重新开始
+                _badgeCount = added;
+            }
+            _badgeUntilMs = now + 3000;
+            LogMsg("[badge] +" + _badgeCount + "（本帧新增 " + added + "）");
+        }
+
+        /// <summary>当前要显示的徽标数（0 = 不显示）。</summary>
+        private int CurrentBadgeCount()
+        {
+            if (_badgeCount <= 0) return 0;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (now >= _badgeUntilMs) return 0;
+            return _badgeCount;
         }
 
         /// <summary>找第一个 blocked 会话的 kind。</summary>
@@ -523,25 +656,25 @@ namespace StatusWidget
             Rectangle bounds = new Rectangle(0, 0, Width, Height);
 
             // 闪烁时：改透明度或颜色（不 new Pen）
-            if (_flashing)
+            // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
+            bool flashOn = _flashing && (_flashIndex % 2 == 0);
+            if (_flashing && !_expanded && flashOn)
             {
-                bool on = _flashIndex % 2 == 0;
-                if (on)
+                using (var brush = new SolidBrush(Color.FromArgb(60, _theme.ColorFor((_snapshot.Collapsed == null || _snapshot.Collapsed.ColorKey == null) ? "idle" : _snapshot.Collapsed.ColorKey))))
                 {
-                    using (var brush = new SolidBrush(Color.FromArgb(60, _theme.ColorFor((_snapshot.Collapsed == null || _snapshot.Collapsed.ColorKey == null) ? "idle" : _snapshot.Collapsed.ColorKey))))
-                    {
-                        g.FillRectangle(brush, bounds);
-                    }
+                    g.FillRectangle(brush, bounds);
                 }
             }
 
             if (_expanded)
             {
-                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex, _openWorkspaces, _scrollOffset, _stateFilter);
+                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex,
+                    _openWorkspaces, _scrollOffset, _stateFilter, CurrentBadgeCount(),
+                    _recentlyDoneIds, flashOn);
             }
             else
             {
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount());
             }
         }
 
@@ -1568,7 +1701,7 @@ namespace StatusWidget
         private void RebuildTheme()
         {
             Theme old = _theme;
-            _theme = new Theme(_appearance);
+            _theme = new Theme(_appearance, Theme.IsSystemDark());
             if (old != null) old.Dispose();
             Render.ResetFingerprint();
             Invalidate();
@@ -1673,6 +1806,7 @@ namespace StatusWidget
                 if (_sizeAnimTimer != null) _sizeAnimTimer.Dispose();
                 // 取消电源事件订阅（防泄漏）
                 try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+                try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }
                 if (_theme != null) _theme.Dispose();
 
                 if (_hasMutex && _mutex != null)

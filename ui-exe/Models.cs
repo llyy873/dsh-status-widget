@@ -114,6 +114,12 @@ namespace StatusWidget
         public string ColorDone = "#D93F36";
         public string ColorIdle = "#B8B8B8";
 
+        // 颜色（深色主题，系统深色模式时用）
+        public string ColorBlockedDark = "#F0B44A";
+        public string ColorRunningDark = "#3FB950";
+        public string ColorDoneDark = "#F0655B";
+        public string ColorIdleDark = "#6E6E6E";
+
         // 声音 beep 序列
         public int[] BeepBlocked = new int[] { 880, 120 };
         public int[] BeepDone = new int[] { 988, 100, 1319, 120 };
@@ -338,6 +344,15 @@ namespace StatusWidget
                         a.ColorRunning = GetString(light, "running", a.ColorRunning);
                         a.ColorDone = GetString(light, "done", a.ColorDone);
                         a.ColorIdle = GetString(light, "idle", a.ColorIdle);
+                    }
+
+                    Dictionary<string, object> dark = GetDict(colors, "dark");
+                    if (dark != null)
+                    {
+                        a.ColorBlockedDark = GetString(dark, "blocked", a.ColorBlockedDark);
+                        a.ColorRunningDark = GetString(dark, "running", a.ColorRunningDark);
+                        a.ColorDoneDark = GetString(dark, "done", a.ColorDoneDark);
+                        a.ColorIdleDark = GetString(dark, "idle", a.ColorIdleDark);
                     }
                 }
             }

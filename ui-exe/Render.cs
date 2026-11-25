@@ -63,8 +63,8 @@ namespace StatusWidget
             int dot = Math.Max(4, Math.Min(12, a.DotSize));
             int centerY = bounds.Y + bounds.Height / 2;
 
-            using (var textBrush = new SolidBrush(Color.FromArgb(40, 40, 40)))
-            using (var timerBrush = new SolidBrush(Color.FromArgb(110, 110, 110)))
+            using (var textBrush = new SolidBrush(theme.PrimaryTextColor))
+            using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat
             {
                 LineAlignment = StringAlignment.Center,
@@ -150,7 +150,8 @@ namespace StatusWidget
         /// <summary>
         /// 画收起态胶囊。
         /// </summary>
-        public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a)
+        public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
+            int badgeCount = 0)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -168,10 +169,15 @@ namespace StatusWidget
                 g.DrawPath(theme.BorderPen, path);
             }
 
+            // ⚠ 徽标占了右侧空间，状态段要少画一点
+            int badgeW = badgeCount > 0 ? MeasureBadge(g, theme, badgeCount) + 4 : 0;
+
             // ⚠ 多状态并行显示：有 segments 就用它，否则退回旧单段文本
             if (collapsed.Segments != null && collapsed.Segments.Count > 0)
             {
-                DrawStatusSegments(g, bounds.X + 10, bounds, theme, a, collapsed.Segments, bounds.Right - 6);
+                DrawStatusSegments(g, bounds.X + 10, bounds, theme, a, collapsed.Segments,
+                    bounds.Right - 6 - badgeW);
+                if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme);
                 return;
             }
 
@@ -186,10 +192,10 @@ namespace StatusWidget
 
             string text = collapsed.Text ?? "空闲";
             int textX = dotX + dot + 8;
-            int textW = bounds.Width - (textX - bounds.X) - 10;
-            var rect = new Rectangle(textX, bounds.Y, textW, bounds.Height);
+            int textW = bounds.Width - (textX - bounds.X) - 10 - badgeW;
+            var rect = new Rectangle(textX, bounds.Y, Math.Max(10, textW), bounds.Height);
 
-            using (var textBrush = new SolidBrush(Color.FromArgb(40, 40, 40)))
+            using (var textBrush = new SolidBrush(theme.PrimaryTextColor))
             using (var format = new StringFormat
             {
                 LineAlignment = StringAlignment.Center,
@@ -198,6 +204,45 @@ namespace StatusWidget
             })
             {
                 g.DrawString(text, theme.TextFont, textBrush, rect, format);
+            }
+
+            if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme);
+        }
+
+        /// <summary>算徽标宽度（「+N」胶囊）。</summary>
+        private static int MeasureBadge(Graphics g, Theme theme, int count)
+        {
+            string text = "+" + count;
+            return (int)Math.Ceiling(g.MeasureString(text, theme.TimerFont).Width) + 12;
+        }
+
+        /// <summary>
+        /// 画完成徽标「+N」（验收 7：收起态在胶囊右上角，展开态在卡片右上角）。
+        /// </summary>
+        private static void DrawBadge(Graphics g, Rectangle bounds, int count, Theme theme)
+        {
+            string text = "+" + count;
+            int h = Math.Min(18, bounds.Height - 6);
+            int w = MeasureBadge(g, theme, count);
+            int x = bounds.Right - w - 6;
+            int y = bounds.Y + (bounds.Height - h) / 2;
+            var rect = new Rectangle(x, y, w, h);
+
+            using (GraphicsPath path = Theme.RoundedRect(rect, h / 2))
+            using (var brush = new SolidBrush(Color.FromArgb(235, 70, 70, 70)))
+            {
+                g.FillPath(brush, path);
+            }
+
+            using (var textBrush = new SolidBrush(Color.White))
+            using (var format = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap,
+            })
+            {
+                g.DrawString(text, theme.TimerFont, textBrush, rect, format);
             }
         }
 
@@ -212,7 +257,8 @@ namespace StatusWidget
         ///   └─ ...
         /// </summary>
         public static void DrawExpanded(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter)
+            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter,
+            int badgeCount = 0, HashSet<string> recentlyDoneIds = null, bool flashOn = false)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -228,6 +274,9 @@ namespace StatusWidget
             int headerH = StatusHeaderHeight;
             Rectangle headerRect = new Rectangle(bounds.X, bounds.Y, bounds.Width, headerH);
             DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter);
+
+            // 完成徽标（展开态在卡片右上角 = 状态行右上角）
+            if (badgeCount > 0) DrawBadge(g, headerRect, badgeCount, theme);
 
             // 状态行下方的分隔线
             using (var linePen = new Pen(Color.FromArgb(28, 28, 28, 28)))
@@ -248,7 +297,7 @@ namespace StatusWidget
                 return;
             }
 
-            DrawAccordion(g, listRect, theme, snap, a, hoverIndex, openWorkspaces, scrollOffset, stateFilter);
+            DrawAccordion(g, listRect, theme, snap, a, hoverIndex, openWorkspaces, scrollOffset, stateFilter, recentlyDoneIds, flashOn);
         }
 
         /// <summary>展开态顶部状态行的高度。</summary>
@@ -271,7 +320,7 @@ namespace StatusWidget
             {
                 g.FillRectangle(btnBrush, btnRect);
             }
-            using (var arrowPen = new Pen(Color.FromArgb(110, 110, 110), 1.6f))
+            using (var arrowPen = new Pen(theme.SecondaryTextColor, 1.6f))
             {
                 int acx = btnRect.X + btnRect.Width / 2;
                 int acy = btnRect.Y + btnRect.Height / 2;
@@ -293,7 +342,7 @@ namespace StatusWidget
                 {
                     g.FillEllipse(dotBrush, dotX, centerY - dot / 2, dot, dot);
                 }
-                using (var textBrush = new SolidBrush(Color.FromArgb(40, 40, 40)))
+                using (var textBrush = new SolidBrush(theme.PrimaryTextColor))
                 using (var format = new StringFormat
                 {
                     LineAlignment = StringAlignment.Center,
@@ -311,7 +360,7 @@ namespace StatusWidget
             int x = bounds.X + 34;
             int limitRight = bounds.Right - 10;
 
-            using (var timerBrush = new SolidBrush(Color.FromArgb(110, 110, 110)))
+            using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat
             {
                 LineAlignment = StringAlignment.Center,
@@ -351,7 +400,7 @@ namespace StatusWidget
                     }
                     x += dot + 6;
 
-                    Color labelColor = selected ? Color.FromArgb(30, 30, 30) : Color.FromArgb(90, 90, 90);
+                    Color labelColor = selected ? theme.PrimaryTextColor : theme.SecondaryTextColor;
                     using (var lBrush = new SolidBrush(labelColor))
                     {
                         g.DrawString(seg.Label ?? "", theme.TextFont, lBrush,
@@ -388,7 +437,7 @@ namespace StatusWidget
         /// <summary>画「空闲」占位。</summary>
         private static void DrawEmpty(Graphics g, Rectangle bounds, Theme theme)
         {
-            using (var brush = new SolidBrush(Color.FromArgb(140, 140, 140)))
+            using (var brush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 g.DrawString("空闲", theme.TextFont, brush, bounds, format);
@@ -417,7 +466,8 @@ namespace StatusWidget
         /// ⚠ scrollOffset 是已滚过的行数（向上滚出视口的行）。
         /// </summary>
         private static void DrawAccordion(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter)
+            int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter,
+            HashSet<string> recentlyDoneIds = null, bool flashOn = false)
         {
             const int rowHeight = 28;
             const int padding = 8;
@@ -475,7 +525,7 @@ namespace StatusWidget
                     int textW = wsRect.Width - 24 - 52;
                     if (textW > 20)
                     {
-                        using (var brush = new SolidBrush(Color.FromArgb(40, 40, 40)))
+                        using (var brush = new SolidBrush(theme.PrimaryTextColor))
                         using (var format = new StringFormat
                         {
                             LineAlignment = StringAlignment.Center,
@@ -522,6 +572,18 @@ namespace StatusWidget
                             rowHeight);
 
                         int visibleIndex = flat - scrollOffset;
+
+                        // ⚠ 验收 10：刚完成的会话行闪（展开态只闪这一行，不闪整块）
+                        if (flashOn && recentlyDoneIds != null && recentlyDoneIds.Contains(s.Id))
+                        {
+                            Color doneColor = theme.ColorFor("done");
+                            using (GraphicsPath fp = Theme.RoundedRect(rowRect, 6))
+                            using (var fb = new SolidBrush(Color.FromArgb(70, doneColor)))
+                            {
+                                g.FillPath(fb, fp);
+                            }
+                        }
+
                         if (visibleIndex == hoverIndex)
                         {
                             using (GraphicsPath hp = Theme.RoundedRect(rowRect, 6))
@@ -545,7 +607,7 @@ namespace StatusWidget
                         int stextW = rowRect.Width - (stextX - rowRect.X) - 62;
                         if (stextW > 20)
                         {
-                            using (var brush = new SolidBrush(Color.FromArgb(55, 55, 55)))
+                            using (var brush = new SolidBrush(theme.PrimaryTextColor))
                             using (var format = new StringFormat
                             {
                                 LineAlignment = StringAlignment.Center,
@@ -562,7 +624,7 @@ namespace StatusWidget
                         string duration = FormatDuration(s, snap.At);
                         if (!string.IsNullOrEmpty(duration))
                         {
-                            using (var brush = new SolidBrush(Color.FromArgb(125, 125, 125)))
+                            using (var brush = new SolidBrush(theme.SecondaryTextColor))
                             using (var format = new StringFormat
                             {
                                 Alignment = StringAlignment.Far,

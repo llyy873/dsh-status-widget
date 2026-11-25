@@ -32,20 +32,44 @@ namespace StatusWidget
 
         private readonly Dictionary<string, Color> _colors = new Dictionary<string, Color>();
 
-        public Theme(Appearance appearance)
+        public Theme(Appearance appearance) : this(appearance, false) { }
+
+        /// <summary>
+        /// 构造调色板。
+        ///
+        /// @param appearance 外观配置
+        /// @param isDark 是否深色模式（用 colors.dark.* + 深色背景/文字）
+        /// </summary>
+        public Theme(Appearance appearance, bool isDark)
         {
             _appearance = appearance ?? new Appearance();
+            IsDark = isDark;
 
-            // 解析颜色
-            _colors["blocked"] = ParseColor(_appearance.ColorBlocked, Color.FromArgb(232, 163, 61));
-            _colors["running"] = ParseColor(_appearance.ColorRunning, Color.FromArgb(46, 160, 67));
-            _colors["done"] = ParseColor(_appearance.ColorDone, Color.FromArgb(217, 63, 54));
-            _colors["idle"] = ParseColor(_appearance.ColorIdle, Color.FromArgb(184, 184, 184));
+            // 解析颜色（深色模式用 dark 一套）
+            if (isDark)
+            {
+                _colors["blocked"] = ParseColor(_appearance.ColorBlockedDark, Color.FromArgb(240, 180, 74));
+                _colors["running"] = ParseColor(_appearance.ColorRunningDark, Color.FromArgb(63, 185, 80));
+                _colors["done"] = ParseColor(_appearance.ColorDoneDark, Color.FromArgb(240, 101, 91));
+                _colors["idle"] = ParseColor(_appearance.ColorIdleDark, Color.FromArgb(110, 110, 110));
+            }
+            else
+            {
+                _colors["blocked"] = ParseColor(_appearance.ColorBlocked, Color.FromArgb(232, 163, 61));
+                _colors["running"] = ParseColor(_appearance.ColorRunning, Color.FromArgb(46, 160, 67));
+                _colors["done"] = ParseColor(_appearance.ColorDone, Color.FromArgb(217, 63, 54));
+                _colors["idle"] = ParseColor(_appearance.ColorIdle, Color.FromArgb(184, 184, 184));
+            }
 
             // 建对象（只在这里 new）
-            BorderPen = new Pen(_colors["idle"], 1f);
-            BackgroundBrush = new SolidBrush(Color.FromArgb(250, 250, 250));
-            RowHoverBrush = new SolidBrush(Color.FromArgb(240, 240, 240));
+            // ⚠ 深色模式：背景更深、边框更亮、文字更亮
+            BorderPen = new Pen(isDark ? Color.FromArgb(80, 80, 82) : _colors["idle"], 1f);
+            BackgroundBrush = new SolidBrush(isDark
+                ? Color.FromArgb(38, 38, 40)
+                : Color.FromArgb(250, 250, 250));
+            RowHoverBrush = new SolidBrush(isDark
+                ? Color.FromArgb(56, 56, 58)
+                : Color.FromArgb(240, 240, 240));
             DotBrush = new SolidBrush(_colors["idle"]);
 
             // 字体（三种字重复用）
@@ -55,7 +79,47 @@ namespace StatusWidget
             TimerFont = new Font(family, size, FontStyle.Regular, GraphicsUnit.Pixel);
             TitleFont = new Font(family, Math.Max(8, size - 1), FontStyle.Regular, GraphicsUnit.Pixel);
             GroupFont = new Font(family, Math.Max(8, size - 2), FontStyle.Bold, GraphicsUnit.Pixel);
+
+            // 文字色（深色用浅色字）
+            PrimaryTextColor = isDark ? Color.FromArgb(232, 232, 234) : Color.FromArgb(40, 40, 40);
+            SecondaryTextColor = isDark ? Color.FromArgb(160, 160, 164) : Color.FromArgb(110, 110, 110);
         }
+
+        /// <summary>当前是否深色模式</summary>
+        public bool IsDark { get; private set; }
+
+        /// <summary>
+        /// 读系统是否处于深色模式。
+        ///
+        /// 注册表：HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme
+        ///   1 = 浅色，0 = 深色
+        ///
+        /// ⚠ 读不到一律当浅色（不崩）。
+        /// </summary>
+        public static bool IsSystemDark()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key == null) return false;
+                    object v = key.GetValue("AppsUseLightTheme");
+                    if (v == null) return false;
+                    return Convert.ToInt32(v) == 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>主文字色（深色模式下是浅色字）</summary>
+        public Color PrimaryTextColor { get; private set; }
+
+        /// <summary>次要文字色（计时、说明）</summary>
+        public Color SecondaryTextColor { get; private set; }
 
         /// <summary>按 colorKey 取颜色。</summary>
         public Color ColorFor(string colorKey)

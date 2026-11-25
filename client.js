@@ -153,7 +153,6 @@ window.__ModuleLoader__.load({
      */
     function apply(ctx) {
       // ⚠ 关键修复：不能用 `ctx.console`
-      //
       //   Cordis 是严格依赖注入（cordis/lib/index.js L1254-1257）：
       //     访问**不在 inject 里**的属性 → 抛 `cannot get property "xxx" without inject`
       //     访问**在 inject 里但未就绪**的服务 → 抛 `cannot get required service ... in inactive context`
@@ -178,6 +177,20 @@ window.__ModuleLoader__.load({
         } catch { /* ignore */ }
       }
       report('apply-start', {})
+
+      // ⚠ 全局错误捕获：设置页里任何未捕获异常都上报，否则「点了没反应」无法排查
+      try {
+        globalThis.addEventListener?.('error', (e) => {
+          report('window-error', {
+            msg: String(e?.message ?? ''),
+            src: String(e?.filename ?? ''),
+            line: e?.lineno ?? 0,
+          })
+        })
+        globalThis.addEventListener?.('unhandledrejection', (e) => {
+          report('unhandled-rejection', { msg: String(e?.reason?.message ?? e?.reason ?? '') })
+        })
+      } catch { /* ignore */ }
 
       // ⚠ 启动日志：确认 client 半边真的被加载了
       //   （如果控制台看不到这行，说明 client.js 根本没加载，问题在 DSH 扫描层）
@@ -569,26 +582,34 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * 选主题：一次性写入 theme + 预设 appearance + 动画时长。
+       * 选主题：**服务端一步到位**（POST /theme，服务端算 patch 并写盘）。
+       *
+       * ⚠ 之前是 client 拉预设自己拼 patch，一旦拉取或本地逻辑出问题就「点了没反应」。
+       *   现在只需传名字，服务端应用预设并返回完整 settings。
        */
-      const selectTheme = (name) => {
-        report('theme-select', { name, hasPresets: !!themePresets, keys: themePresets ? Object.keys(themePresets) : [] })
-
-        if (name === 'custom') { patch({ theme: 'custom' }); return }
-
-        const preset = themePresets?.[name]
-        if (!preset) {
-          // ⚠ 预设没拉到时只改名字 → 胶囊外观不会变（这就是「切换没变化」）
-          report('theme-no-preset', { name })
-          patch({ theme: name })
-          return
+      const selectTheme = async (name) => {
+        report('theme-select', { name })
+        try {
+          const res = await fetch('/dsh-status-widget/theme', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name }),
+          })
+          if (res.ok) {
+            const value = await res.json()
+            if (value && typeof value === 'object') setSettings(value)
+            report('theme-ok', { name })
+            return
+          }
+          const body = await res.json().catch(() => ({}))
+          report('theme-fail', { name, status: res.status, msg: body?.message ?? '' })
+        } catch (error) {
+          report('theme-throw', { name, msg: String(error?.message ?? error) })
         }
 
-        const p = { theme: name }
-        if (preset.appearance) p.appearance = { ...preset.appearance }
-        if (Number.isFinite(preset.expandedAnimMs)) p.expanded = { animMs: preset.expandedAnimMs }
-        report('theme-apply', { name, patch: p })
-        patch(p)
+        // 兜底：直接改 theme 名（外观不变但至少名字对）
+        patch({ theme: name })
       }
 
       return h('div', {
@@ -1032,8 +1053,14 @@ window.__ModuleLoader__.load({
      *
      * ⚠ 不依赖 <select>：某些环境里受控 select 的事件不可靠，
      *   用按钮更直接（用户反馈「下拉框切换不了」）。
+     *
+     * ⚠ 做成**独立组件**（内部 useState）：点击后立刻显示「已点击 xxx」，
+     *   这样能一眼看出事件是否被接收（比看日志快）。
      */
-    function themeButtons(onSelect) {
+    function ThemeButtons(props) {
+      const { onSelect } = props
+      const [last, setLast] = React.useState(null)
+
       const themes = [
         ['macos', 'macOS'],
         ['default', 'Default'],
@@ -1048,17 +1075,30 @@ window.__ModuleLoader__.load({
         color: 'inherit',
         cursor: 'pointer',
       }
-      return h('div', { style: { ...ROW } },
-        h('div', { style: ROW_TEXT }, '一键套用'),
-        h('div', { style: { display: 'inline-flex', gap: 8 } },
-          themes.map(([v, label]) => h('button', {
-            key: v,
-            type: 'button',
-            style: btnStyle,
-            onClick: () => onSelect(v),
-          }, label)),
+
+      return h('div', { style: { ...ROW, flexDirection: 'column', alignItems: 'stretch', gap: 6 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('div', { style: ROW_TEXT }, '一键套用'),
+          h('div', { style: { display: 'inline-flex', gap: 8 } },
+            themes.map(([v, label]) => h('button', {
+              key: v,
+              type: 'button',
+              style: btnStyle,
+              onClick: () => {
+                setLast(v)
+                onSelect(v)
+              },
+            }, label)),
+          ),
         ),
+        last
+          ? h('div', { style: { fontSize: 12, opacity: 0.6 } }, `已点击：${last}`)
+          : null,
       )
+    }
+
+    function themeButtons(onSelect) {
+      return h(ThemeButtons, { key: 'themeButtons', onSelect })
     }
 
     function toggle(label, checked, onChange) {

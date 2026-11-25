@@ -82,14 +82,103 @@ namespace StatusWidget
         public static EdgeSnapResult DetectEdge(int x, int y, int width, int height,
             Rectangle workArea, int threshold = EdgeThreshold)
         {
-            // v1: 不吸附 —— 原样返回
-            return new EdgeSnapResult
+            var none = new EdgeSnapResult
             {
                 Side = EdgeSide.None,
                 SuggestedPosition = new Point(x, y),
                 ShouldHide = false,
                 VisiblePixels = 0,
             };
+
+            if (width <= 0 || height <= 0) return none;
+
+            int distLeft = x - workArea.Left;
+            int distRight = workArea.Right - (x + width);
+
+            // ⚠ 用户确认：v1 只做左/右；上/下留接口（把 ENABLE_TOP_BOTTOM 改 true 即启用）
+            const bool ENABLE_TOP_BOTTOM = false;
+
+            // ── 左边缘 ──
+            if (Math.Abs(distLeft) <= threshold)
+            {
+                return new EdgeSnapResult
+                {
+                    Side = EdgeSide.Left,
+                    SuggestedPosition = new Point(workArea.Left, y),
+                    ShouldHide = false,
+                    VisiblePixels = 0,
+                };
+            }
+
+            // ── 右边缘 ──
+            if (Math.Abs(distRight) <= threshold)
+            {
+                return new EdgeSnapResult
+                {
+                    Side = EdgeSide.Right,
+                    SuggestedPosition = new Point(workArea.Right - width, y),
+                    ShouldHide = false,
+                    VisiblePixels = 0,
+                };
+            }
+
+            if (ENABLE_TOP_BOTTOM)
+            {
+                int distTop = y - workArea.Top;
+                int distBottom = workArea.Bottom - (y + height);
+
+                if (Math.Abs(distTop) <= threshold)
+                {
+                    return new EdgeSnapResult
+                    {
+                        Side = EdgeSide.Top,
+                        SuggestedPosition = new Point(x, workArea.Top),
+                        ShouldHide = false,
+                        VisiblePixels = 0,
+                    };
+                }
+
+                if (Math.Abs(distBottom) <= threshold)
+                {
+                    return new EdgeSnapResult
+                    {
+                        Side = EdgeSide.Bottom,
+                        SuggestedPosition = new Point(x, workArea.Bottom - height),
+                        ShouldHide = false,
+                        VisiblePixels = 0,
+                    };
+                }
+            }
+
+            return none;
+        }
+
+        /// <summary>
+        /// 算某个吸附边的「隐藏位置」（缩出屏幕，只留 peekPx）。
+        ///
+        /// ⚠ 与 geometry.hiddenPosition 等价（JS 侧同口径）。
+        /// </summary>
+        /// <param name="side">吸附边</param>
+        /// <param name="snapped">吸附时的位置</param>
+        /// <param name="size">窗口尺寸</param>
+        /// <param name="workArea">工作区</param>
+        /// <param name="peekPx">露出像素</param>
+        public static Point HiddenPosition(EdgeSide side, Point snapped, Size size, Rectangle workArea, int peekPx = PeekPixels)
+        {
+            int peek = Math.Max(0, peekPx);
+            switch (side)
+            {
+                case EdgeSide.Left:
+                    return new Point(workArea.Left - size.Width + peek, snapped.Y);
+                case EdgeSide.Right:
+                    return new Point(workArea.Right - peek, snapped.Y);
+                case EdgeSide.Top:
+                    return new Point(snapped.X, workArea.Top - size.Height + peek);
+                case EdgeSide.Bottom:
+                    return new Point(snapped.X, workArea.Bottom - peek);
+                default:
+                    return snapped;
+            }
         }
 
         /// <summary>

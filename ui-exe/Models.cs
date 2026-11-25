@@ -117,6 +117,15 @@ namespace StatusWidget
         public int[] BeepDone = new int[] { 988, 100, 1319, 120 };
         public int[] BeepError = new int[] { 392, 110, 330, 130 };
 
+        // ── 贴边隐藏（settings.edge）──
+        public bool EdgeEnabled = true;
+        public int EdgeThreshold = 12;
+        public int EdgePeekPx = 6;
+        public int EdgeHideDelayMs = 600;
+        public int EdgeAnimMs = 180;
+        public bool EdgePopOutOnEvent = true;
+        public int EdgePopOutCooldownMs = 5000;
+
         public string ColorFor(string colorKey)
         {
             switch (colorKey)
@@ -292,6 +301,19 @@ namespace StatusWidget
                     a.BeepBlocked = GetBeep(sound, "blocked", a.BeepBlocked);
                     a.BeepDone = GetBeep(sound, "done", a.BeepDone);
                     a.BeepError = GetBeep(sound, "error", a.BeepError);
+                }
+
+                // 贴边隐藏（settings.edge）
+                Dictionary<string, object> edge = GetDict(root, "edge");
+                if (edge != null)
+                {
+                    a.EdgeEnabled = GetBool(edge, "enabled", a.EdgeEnabled);
+                    a.EdgeThreshold = GetInt(edge, "threshold", a.EdgeThreshold);
+                    a.EdgePeekPx = GetInt(edge, "peekPx", a.EdgePeekPx);
+                    a.EdgeHideDelayMs = GetInt(edge, "hideDelayMs", a.EdgeHideDelayMs);
+                    a.EdgeAnimMs = GetInt(edge, "animMs", a.EdgeAnimMs);
+                    a.EdgePopOutOnEvent = GetBool(edge, "popOutOnEvent", a.EdgePopOutOnEvent);
+                    a.EdgePopOutCooldownMs = GetInt(edge, "popOutCooldownMs", a.EdgePopOutCooldownMs);
                 }
 
                 Dictionary<string, object> colors = GetDict(root, "colors");

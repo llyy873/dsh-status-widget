@@ -87,6 +87,34 @@ namespace StatusWidget
         private Point _pressPoint;
         private Point _dragOffset;
 
+        // ── 贴边隐藏（spec §4.4）──
+        /// <summary>当前吸附的边（None = 未吸附）</summary>
+        private Interact.EdgeSide _edgeSide = Interact.EdgeSide.None;
+
+        /// <summary>吸附时的位置（未隐藏；隐藏后回到这里）</summary>
+        private Point _snappedPos;
+
+        /// <summary>当前是否处于隐藏（缩出）状态</summary>
+        private bool _edgeHidden = false;
+
+        /// <summary>鼠标离开后的隐藏延时定时器</summary>
+        private System.Windows.Forms.Timer _edgeTimer;
+
+        /// <summary>滑动动画定时器（180ms 缓动）</summary>
+        private System.Windows.Forms.Timer _edgeAnimTimer;
+
+        /// <summary>动画起点/终点/已过时间</summary>
+        private Point _animFrom;
+        private Point _animTo;
+        private long _animStartMs;
+        private int _animDurationMs;
+
+        /// <summary>上次自动弹出的时间（冷却用）</summary>
+        private long _lastPopOutMs = 0;
+
+        /// <summary>隐藏时是否被事件自动弹出（弹出后鼠标离开才重新隐藏）</summary>
+        private bool _poppedOut = false;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -226,6 +254,23 @@ namespace StatusWidget
             _flashTimer = new System.Windows.Forms.Timer();
             _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
             _flashTimer.Tick += OnFlashTick;
+
+            // 贴边隐藏：鼠标离开延时定时器
+            _edgeTimer = new System.Windows.Forms.Timer();
+            _edgeTimer.Interval = Math.Max(100, _appearance.EdgeHideDelayMs);
+            _edgeTimer.Tick += (s, e) =>
+            {
+                _edgeTimer.Stop();
+                if (_edgeSide != Interact.EdgeSide.None && !_edgeHidden && !_expanded)
+                {
+                    HideToEdge();
+                }
+            };
+
+            // 贴边隐藏：滑动动画定时器（约 60fps）
+            _edgeAnimTimer = new System.Windows.Forms.Timer();
+            _edgeAnimTimer.Interval = 16;
+            _edgeAnimTimer.Tick += OnEdgeAnimTick;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -341,6 +386,13 @@ namespace StatusWidget
             {
                 StartFlash();
                 Audio.PlaySound("done", _appearance);
+            }
+
+            // ⚠ 贴边隐藏时：状态变化自动弹出提醒（spec §4.4-7）
+            //   翻入 blocked / done 都算「出事」，触发一次弹出（有冷却）
+            if (key == "blocked" || key == "done")
+            {
+                MaybePopOutOnEvent();
             }
 
             _lastCollapsedKey = key;
@@ -636,6 +688,8 @@ namespace StatusWidget
 
             if (wasDragging)
             {
+                // ⚠ 拖动结束 → 尝试贴边吸附（spec：拖到边缘松手即吸附）
+                TrySnapToEdge();
                 SavePosition();
                 return;
             }
@@ -731,6 +785,162 @@ namespace StatusWidget
         {
             base.OnMouseLeave(e);
             Interact.OnMouseLeave(this);
+
+            // ⚠ 贴边隐藏：鼠标离开后延迟 hideDelayMs 缩出（spec §4.4）
+            if (_appearance.EdgeEnabled && _edgeSide != Interact.EdgeSide.None
+                && !_edgeHidden && !_expanded && !_dragging)
+            {
+                _edgeTimer.Stop();
+                _edgeTimer.Interval = Math.Max(100, _appearance.EdgeHideDelayMs);
+                _edgeTimer.Start();
+            }
+        }
+
+        /// <summary>
+        /// 鼠标进入窗口 → 若处于隐藏状态，滑回来。
+        /// </summary>
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+
+            _edgeTimer.Stop();
+
+            if (_edgeHidden && _edgeSide != Interact.EdgeSide.None)
+            {
+                ShowFromEdge();
+            }
+        }
+
+        // ══ 贴边隐藏（spec §4.4）══════════════════════════════
+
+        /// <summary>
+        /// 拖动结束时尝试吸附到边缘（spec：拖到左/右边缘松手即吸附）。
+        ///
+        /// ⚠ 距边缘 ≤ threshold 才吸附；拖离则取消吸附。
+        /// </summary>
+        private void TrySnapToEdge()
+        {
+            if (!_appearance.EdgeEnabled)
+            {
+                _edgeSide = Interact.EdgeSide.None;
+                return;
+            }
+
+            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Interact.EdgeSnapResult r = Interact.DetectEdge(
+                Location.X, Location.Y, Width, Height, wa, _appearance.EdgeThreshold);
+
+            if (r.Side != Interact.EdgeSide.None)
+            {
+                _edgeSide = r.Side;
+                _snappedPos = r.SuggestedPosition;
+                if (Location != _snappedPos) Location = _snappedPos;
+                LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y);
+            }
+            else
+            {
+                if (_edgeSide != Interact.EdgeSide.None)
+                {
+                    LogMsg("[edge] 取消吸附（拖离边缘）");
+                }
+                _edgeSide = Interact.EdgeSide.None;
+                _edgeHidden = false;
+                _poppedOut = false;
+            }
+        }
+
+        /// <summary>
+        /// 缩到边缘（只留 peekPx），带 180ms 缓动。
+        /// </summary>
+        private void HideToEdge()
+        {
+            if (_edgeSide == Interact.EdgeSide.None || _edgeHidden) return;
+            if (_expanded) return;   // 展开态不隐藏（会挡住列表）
+
+            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Point hidden = Interact.HiddenPosition(
+                _edgeSide, _snappedPos, Size, wa, _appearance.EdgePeekPx);
+
+            _edgeHidden = true;
+            _poppedOut = false;
+            StartEdgeAnim(hidden);
+            LogMsg("[edge] 隐藏 @" + hidden.X + "," + hidden.Y);
+        }
+
+        /// <summary>
+        /// 从边缘滑回来（鼠标进入 或 事件弹出）。
+        /// </summary>
+        private void ShowFromEdge()
+        {
+            if (!_edgeHidden) return;
+
+            _edgeHidden = false;
+            StartEdgeAnim(_snappedPos);
+            LogMsg("[edge] 弹出 @" + _snappedPos.X + "," + _snappedPos.Y);
+        }
+
+        /// <summary>
+        /// 启动滑动动画（animMs=0 则瞬间跳）。
+        /// </summary>
+        private void StartEdgeAnim(Point to)
+        {
+            int dur = Math.Max(0, _appearance.EdgeAnimMs);
+            if (dur <= 0)
+            {
+                Location = to;
+                return;
+            }
+
+            _animFrom = Location;
+            _animTo = to;
+            _animStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _animDurationMs = dur;
+            _edgeAnimTimer.Stop();
+            _edgeAnimTimer.Start();
+        }
+
+        /// <summary>动画每帧：缓动到目标位置。</summary>
+        private void OnEdgeAnimTick(object sender, EventArgs e)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            double elapsed = now - _animStartMs;
+            double t = _animDurationMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _animDurationMs);
+
+            // easeOutCubic：1 - (1-t)^3
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+            int x = (int)Math.Round(_animFrom.X + (_animTo.X - _animFrom.X) * eased);
+            int y = (int)Math.Round(_animFrom.Y + (_animTo.Y - _animFrom.Y) * eased);
+            Location = new Point(x, y);
+
+            if (t >= 1.0)
+            {
+                _edgeAnimTimer.Stop();
+                Location = _animTo;
+            }
+        }
+
+        /// <summary>
+        /// 隐藏时若有状态变化（卡住/完成/报错）→ 自动弹出提醒（spec §4.4-7）。
+        ///
+        /// ⚠ 只在隐藏状态、且开启 popOutOnEvent 时生效。
+        /// ⚠ 冷却 popOutCooldownMs 内不重复弹。
+        /// ⚠ 弹出后保持可见（_poppedOut=true），鼠标离开后才重新按规则缩回。
+        /// </summary>
+        private void MaybePopOutOnEvent()
+        {
+            if (!_appearance.EdgeEnabled || !_appearance.EdgePopOutOnEvent) return;
+            if (_edgeSide == Interact.EdgeSide.None) return;
+            if (!_edgeHidden && !_poppedOut) return;
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (now - _lastPopOutMs < _appearance.EdgePopOutCooldownMs) return;
+
+            _lastPopOutMs = now;
+            _poppedOut = true;
+            _edgeHidden = false;
+            StartEdgeAnim(_snappedPos);
+            LogMsg("[edge] 事件自动弹出");
         }
 
         /// <summary>命中结果。</summary>
@@ -888,6 +1098,17 @@ namespace StatusWidget
         {
             _expanded = true;
 
+            // ⚠ 展开前先取消贴边隐藏（展开窗很大，隐藏着会看不到）
+            //   先弹回来，再记位置（_collapsedRect 记的是吸附后的正常位置）
+            if (_edgeHidden)
+            {
+                _edgeHidden = false;
+                _poppedOut = false;
+                _edgeAnimTimer.Stop();
+                Location = _snappedPos;
+            }
+            _edgeTimer.Stop();
+
             // 记收起前位置（只在第一次进展开态时记）
             if (!_hasCollapsedRect)
             {
@@ -895,7 +1116,7 @@ namespace StatusWidget
                 _hasCollapsedRect = true;
             }
 
-            // 默认筛选：需处理 > 0 选需处理；否则完成 > 0 选完成；都 0 显示全部
+            // 默认筛选：只有需处理>0 才筛卡住，否则全部（用户确认）
             InitDefaultFilter();
 
             _openWorkspaces.Clear();
@@ -1206,7 +1427,11 @@ namespace StatusWidget
             {
                 string posPath = Path.Combine(_dataDir, "position.json");
                 string signature = Screen.PrimaryScreen.Bounds.Width + "x" + Screen.PrimaryScreen.Bounds.Height;
-                PositionStore.Write(posPath, _monitor, Location.X, Location.Y, signature);
+
+                // ⚠ 贴边隐藏时存「吸附位置」而不是隐藏位置，
+                //   否则下次启动胶囊会出现在屏幕外。
+                Point save = _edgeHidden ? _snappedPos : Location;
+                PositionStore.Write(posPath, _monitor, save.X, save.Y, signature);
             }
             catch { }
         }
@@ -1311,6 +1536,11 @@ namespace StatusWidget
                 if (_pollTimer != null) _pollTimer.Dispose();
                 if (_flashTimer != null) _flashTimer.Stop();
                 if (_flashTimer != null) _flashTimer.Dispose();
+                // 贴边隐藏定时器
+                if (_edgeTimer != null) _edgeTimer.Stop();
+                if (_edgeTimer != null) _edgeTimer.Dispose();
+                if (_edgeAnimTimer != null) _edgeAnimTimer.Stop();
+                if (_edgeAnimTimer != null) _edgeAnimTimer.Dispose();
                 if (_theme != null) _theme.Dispose();
 
                 if (_hasMutex && _mutex != null)

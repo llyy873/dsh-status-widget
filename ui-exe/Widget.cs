@@ -583,7 +583,9 @@ namespace StatusWidget
             {
                 case PowerMode.Video:
                     silent = true;                 // 静音
-                    peekOverride = 40;             // 贴边露出一条
+                    // ⚠ 用户反馈「弹出距离太多」：video 时**保持 6px 不额外弹**
+                    //   （只在事件发生时按 §4.5 弹出）
+                    peekOverride = 0;
                     pollMs = Math.Max(_appearance.PollMs, 1000);
                     break;
 
@@ -2013,6 +2015,9 @@ namespace StatusWidget
             if (old != null) old.Dispose();
             Render.ResetFingerprint();
             Invalidate();
+            // ⚠ 诊断：确认 settings 变更真的重建了主题（缺这条日志说明 mtime 没检测到）
+            LogMsg("[theme] 重建：圆角=" + _appearance.CornerRadius + " 点=" + _appearance.DotSize
+                + " 背景=" + _appearance.Backdrop);
         }
 
         private void WriteLock()

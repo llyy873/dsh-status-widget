@@ -674,6 +674,8 @@ window.__ModuleLoader__.load({
               ['custom', dict.themeCustom],
             ],
             v => selectTheme(v)),
+          // ⚠ 下拉框在某些面板里不好操作，另给一排按钮（点了立刻应用）
+          themeButtons(selectTheme),
           textRow(dict.fontFamily, appearance.fontFamily ?? 'Segoe UI',
             v => setAppearance({ fontFamily: v })),
           stepper(dict.cornerRadius, appearance.cornerRadius ?? 16, 0, 24, dict.px,
@@ -1023,6 +1025,40 @@ window.__ModuleLoader__.load({
     /** 生成音频行的元素。 */
     function audioRow(label, slot, currentName, onChanged) {
       return h(AudioRow, { key: slot, label, slot, currentName, onChanged, dict })
+    }
+
+    /**
+     * 主题快捷按钮组（一排，点了立刻应用）。
+     *
+     * ⚠ 不依赖 <select>：某些环境里受控 select 的事件不可靠，
+     *   用按钮更直接（用户反馈「下拉框切换不了」）。
+     */
+    function themeButtons(onSelect) {
+      const themes = [
+        ['macos', 'macOS'],
+        ['default', 'Default'],
+        ['minimal', 'Minimal'],
+      ]
+      const btnStyle = {
+        padding: '6px 14px',
+        fontSize: 13,
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l2, #ddd)',
+        background: 'var(--dsw-alias-bg-layer-1, #fff)',
+        color: 'inherit',
+        cursor: 'pointer',
+      }
+      return h('div', { style: { ...ROW } },
+        h('div', { style: ROW_TEXT }, '一键套用'),
+        h('div', { style: { display: 'inline-flex', gap: 8 } },
+          themes.map(([v, label]) => h('button', {
+            key: v,
+            type: 'button',
+            style: btnStyle,
+            onClick: () => onSelect(v),
+          }, label)),
+        ),
+      )
     }
 
     function toggle(label, checked, onChange) {

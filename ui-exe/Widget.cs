@@ -171,6 +171,14 @@ namespace StatusWidget
         /// <summary>game 模式隐藏前的可见状态（恢复时还原）</summary>
         private bool _hiddenByGameMode = false;
 
+        /// <summary>
+        /// 贴边露出宽度覆盖（0 = 用配置 EdgePeekPx）。
+        ///
+        /// ⚠ video 模式设成 40：看视频时胶囊露出一条足够看见颜色，
+        ///   但**不整体弹出来**（用户反馈「弹出的距离太多」）。
+        /// </summary>
+        private int _peekOverride = 0;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -530,11 +538,11 @@ namespace StatusWidget
 
                 // ⚠ 去抖时长分方向（用户反馈：从游戏切回来恢复太慢）
                 //   · 切入「隐藏/静音」类模式 → 用完整 debounceMs（防误切）
-                //   · 恢复 normal / video → 用短去抖（500ms 内赶紧恢复）
+                //   · 恢复 normal / video → 300ms 赶紧恢复
                 int needMs = _appearance.FullscreenDebounceMs;
                 if (detected == PowerMode.Normal || detected == PowerMode.Video)
                 {
-                    needMs = Math.Min(needMs, 500);
+                    needMs = Math.Min(needMs, 300);
                 }
 
                 if (now - _pendingSinceMs < needMs) return;
@@ -568,11 +576,14 @@ namespace StatusWidget
             bool hideWindow = false;
             double volumeScale = 1.0;
             int pollMs = _appearance.PollMs;
+            // ⚠ video 模式下贴边只露 40px（够看见颜色），不整体弹出
+            int peekOverride = 0;
 
             switch (mode)
             {
                 case PowerMode.Video:
                     silent = true;                 // 静音
+                    peekOverride = 40;             // 贴边露出一条
                     pollMs = Math.Max(_appearance.PollMs, 1000);
                     break;
 
@@ -602,6 +613,9 @@ namespace StatusWidget
             // 轮询频率随之调整（性能机制）
             try { _pollTimer.Interval = Math.Max(200, pollMs); } catch { }
 
+            // 贴边露出宽度（video 时加大）
+            ApplyPeekOverride(peekOverride);
+
             // 窗口显示/隐藏
             try
             {
@@ -617,6 +631,35 @@ namespace StatusWidget
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 改贴边露出宽度（0 = 用配置值）。
+        ///
+        /// ⚠ 只在「已吸附且处于隐藏状态」时立即重定位；其它情况只记下来，
+        ///   等下次隐藏时生效。
+        /// </summary>
+        private void ApplyPeekOverride(int peek)
+        {
+            if (_peekOverride == peek) return;
+            _peekOverride = peek;
+
+            if (_edgeSide == Interact.EdgeSide.None || !_edgeHidden) return;
+
+            try
+            {
+                Rectangle wa = Screen.FromPoint(_snappedPos).WorkingArea;
+                int usePeek = peek > 0 ? peek : _appearance.EdgePeekPx;
+                Point target = Interact.HiddenPosition(_edgeSide, _snappedPos, Size, wa, usePeek);
+                Location = target;
+            }
+            catch { }
+        }
+
+        /// <summary>当前生效的露出像素。</summary>
+        private int EffectivePeekPx()
+        {
+            return _peekOverride > 0 ? _peekOverride : _appearance.EdgePeekPx;
         }
 
         /// <summary>
@@ -1323,7 +1366,7 @@ namespace StatusWidget
 
             Rectangle wa = Screen.FromPoint(Location).WorkingArea;
             Point hidden = Interact.HiddenPosition(
-                _edgeSide, _snappedPos, Size, wa, _appearance.EdgePeekPx);
+                _edgeSide, _snappedPos, Size, wa, EffectivePeekPx());
 
             _edgeHidden = true;
             _poppedOut = false;

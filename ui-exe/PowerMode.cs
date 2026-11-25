@@ -65,10 +65,25 @@ namespace StatusWidget
         /// <summary>浏览器白名单（小写，无扩展名）</summary>
         private static readonly HashSet<string> BrowserNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "chrome", "msedge", "firefox", "brave", "opera", "vivaldi",
-            "360se", "360chrome", "qqbrowser", "sogouexplorer", "ucbrowser",
-            "lbbrowser", "maxthon", "safari",
+            // 国际
+            "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "safari",
+            "chromium", "thorium", "librewolf",
+            // 国内
+            "360se", "360chrome", "360chromex", "qqbrowser", "sogouexplorer",
+            "ucbrowser", "lbbrowser", "maxthon", "2345explorer", "liebao",
+            "quark", "quarkpc", "svbrowser",
             // ⚠ msedgewebview2 故意不算：它是 WebView2 宿主，可能是任何应用（含游戏启动器）
+        };
+
+        /// <summary>
+        /// 浏览器进程名的子串特征（兜底：进程名不完全匹配时也能认出来）。
+        ///
+        /// ⚠ 实测教训：不同版本/渠道的浏览器进程名有差异（如 msedge / microsoftedge），
+        ///   纯精确匹配会漏，导致「浏览器全屏看视频」被判成「打游戏」。
+        /// </summary>
+        private static readonly string[] BrowserHints =
+        {
+            "chrome", "msedge", "edge", "firefox", "browser", "explorer", "quark",
         };
 
         /// <summary>游戏平台/启动器特征（小写子串匹配）</summary>
@@ -186,7 +201,9 @@ namespace StatusWidget
             // ④ D3D 独占全屏（state==2）→ game（必须同时真全屏 + 非自有进程）
             if (state == 2 && fg.IsFullscreen && !neverGame)
             {
-                return Make(result, Game, "d3d-exclusive-fullscreen");
+                // ⚠ reason 带上进程名，便于排查「浏览器没被识别」
+                return Make(result, Game, "d3d-exclusive-fullscreen:" + (fg.ProcessName ?? "?")
+                    + ":fullscreen=" + fg.IsFullscreen + ":caption=" + fg.HasCaption);
             }
 
             // ⑤ 永不算游戏的进程 → normal
@@ -220,7 +237,16 @@ namespace StatusWidget
         private static bool IsBrowser(string processName)
         {
             if (string.IsNullOrEmpty(processName)) return false;
-            return BrowserNames.Contains(processName);
+            if (BrowserNames.Contains(processName)) return true;
+
+            // 兜底：子串匹配（但排除 WebView2 宿主和自有进程）
+            string lower = processName.ToLowerInvariant();
+            if (lower.Contains("webview2")) return false;
+            foreach (string hint in BrowserHints)
+            {
+                if (lower.Contains(hint)) return true;
+            }
+            return false;
         }
 
         private static bool IsGame(string processName)
@@ -234,6 +260,9 @@ namespace StatusWidget
             return false;
         }
 
+        /// <summary>进程名缓存（pid → name），避免每次 GetProcessById 的开销</summary>
+        private static readonly Dictionary<uint, string> ProcessNameCache = new Dictionary<uint, string>();
+
         /// <summary>取前台窗口信息（进程名 / 标题 / 是否全屏 / 是否有标题栏）。</summary>
         private static ForegroundInfo GetForegroundInfo(Rectangle screenBounds)
         {
@@ -244,19 +273,31 @@ namespace StatusWidget
                 IntPtr hwnd = GetForegroundWindow();
                 if (hwnd == IntPtr.Zero) return info;
 
-                // 进程名
+                // 进程名（带缓存，避免高频检测时反复查进程）
                 uint pid;
                 GetWindowThreadProcessId(hwnd, out pid);
                 if (pid != 0)
                 {
-                    try
+                    string cached;
+                    if (ProcessNameCache.TryGetValue(pid, out cached))
                     {
-                        using (Process proc = Process.GetProcessById((int)pid))
-                        {
-                            info.ProcessName = proc.ProcessName;
-                        }
+                        info.ProcessName = cached;
                     }
-                    catch { /* 进程可能已退出 */ }
+                    else
+                    {
+                        try
+                        {
+                            using (Process proc = Process.GetProcessById((int)pid))
+                            {
+                                info.ProcessName = proc.ProcessName;
+                            }
+                        }
+                        catch { info.ProcessName = null; }
+
+                        // 缓存（上限 64，防无限增长）
+                        if (ProcessNameCache.Count > 64) ProcessNameCache.Clear();
+                        if (info.ProcessName != null) ProcessNameCache[pid] = info.ProcessName;
+                    }
                 }
 
                 // 窗口矩形 + 全屏判断

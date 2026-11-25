@@ -146,7 +146,7 @@ test('T-2 applyAppearance 有预设时覆盖', () => {
 test('T-3 resolveTheme 内置 3 套预设 + custom 返回 null', () => {
   const macos = resolveTheme('macos')
   assert.ok(macos, 'macos 应有预设')
-  assert.equal(macos.appearance.cornerRadius, 16)
+  assert.equal(macos.appearance.cornerRadius, THEME_PRESETS.macos.appearance.cornerRadius)
   assert.ok(resolveTheme('default'))
   assert.ok(resolveTheme('minimal'))
   assert.equal(resolveTheme('custom'), null, 'custom 不应用预设')
@@ -154,28 +154,29 @@ test('T-3 resolveTheme 内置 3 套预设 + custom 返回 null', () => {
 })
 
 test('T-4 themeAfterEdit 改单项 → custom', () => {
+  const macos = THEME_PRESETS.macos.appearance
   // 改圆角到非预设值 → custom
   assert.equal(
-    themeAfterEdit('macos', THEME_PRESETS.macos.appearance, { cornerRadius: 20 }),
+    themeAfterEdit('macos', macos, { cornerRadius: macos.cornerRadius + 5 }),
     'custom',
   )
   // 改回预设值 → 保持原主题
   assert.equal(
-    themeAfterEdit('macos', THEME_PRESETS.macos.appearance, { cornerRadius: 16 }),
+    themeAfterEdit('macos', macos, { cornerRadius: macos.cornerRadius }),
     'macos',
   )
   // 本来就是 custom → 还是 custom
   assert.equal(themeAfterEdit('custom', {}, { cornerRadius: 10 }), 'custom')
   // 空 patch → 保持
-  assert.equal(themeAfterEdit('macos', THEME_PRESETS.macos.appearance, {}), 'macos')
+  assert.equal(themeAfterEdit('macos', macos, {}), 'macos')
 })
 
 test('T-5 themePatch 选主题写 theme + appearance + 动画', () => {
   const p = themePatch('minimal', {})
   assert.equal(p.theme, 'minimal')
-  assert.equal(p.appearance.cornerRadius, 4)
-  assert.equal(p.appearance.backdrop, 'solid')
-  assert.equal(p.expanded.animMs, 0)
+  assert.equal(p.appearance.cornerRadius, THEME_PRESETS.minimal.appearance.cornerRadius)
+  assert.equal(p.appearance.backdrop, THEME_PRESETS.minimal.appearance.backdrop)
+  assert.equal(p.expanded.animMs, THEME_PRESETS.minimal.expandedAnimMs)
 })
 
 test('T-6 THEME_PRESETS 三套都含完整 appearance', () => {

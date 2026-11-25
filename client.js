@@ -25,6 +25,41 @@ window.__ModuleLoader__.load({
     const SECTION_ID = 'status-widget'
 
     /**
+     * 诊断上报（写回宿主 boot.log）。
+     *
+     * ⚠ 必须在**模块级**定义，不能放在 apply() 里：
+     *   SettingsPage 和 apply 是**同级兄弟函数**（都在 factory 内），
+     *   放在 apply 里时 SettingsPage 看不到它 → `report is not defined`
+     *   → selectTheme 第一行就抛 ReferenceError → 「点了没反应」。
+     *   （这个坑踩了两次：第一次是 theme-select 诊断零记录，第二次才抓到）
+     */
+    const report = (stage, detail) => {
+      try {
+        fetch('/dsh-status-widget/diag', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ stage, detail, at: Date.now() }),
+          keepalive: true,
+        }).catch(() => {})
+      } catch { /* ignore */ }
+    }
+
+    // 全局错误捕获（任何未捕获异常都上报）
+    try {
+      globalThis.addEventListener?.('error', (e) => {
+        report('window-error', {
+          msg: String(e?.message ?? ''),
+          src: String(e?.filename ?? ''),
+          line: e?.lineno ?? 0,
+        })
+      })
+      globalThis.addEventListener?.('unhandledrejection', (e) => {
+        report('unhandled-rejection', { msg: String(e?.reason?.message ?? e?.reason ?? '') })
+      })
+    } catch { /* ignore */ }
+
+    /**
      * ⚠ Cordis 服务依赖（不是包名）。
      *
      * 对照 dsh-diy-layout（**唯一确认能注册 settings.section 的插件**）：
@@ -163,34 +198,8 @@ window.__ModuleLoader__.load({
       //
       //   修法：一律用浏览器全局 console，不碰 ctx 上的未声明属性。
       const console = globalThis.console
-
-      // ⚠ 诊断上报：写回宿主 boot.log（排查「前台点会话不跳」用）
-      const report = (stage, detail) => {
-        try {
-          fetch('/dsh-status-widget/diag', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ stage, detail, at: Date.now() }),
-            keepalive: true,
-          }).catch(() => {})
-        } catch { /* ignore */ }
-      }
       report('apply-start', {})
 
-      // ⚠ 全局错误捕获：设置页里任何未捕获异常都上报，否则「点了没反应」无法排查
-      try {
-        globalThis.addEventListener?.('error', (e) => {
-          report('window-error', {
-            msg: String(e?.message ?? ''),
-            src: String(e?.filename ?? ''),
-            line: e?.lineno ?? 0,
-          })
-        })
-        globalThis.addEventListener?.('unhandledrejection', (e) => {
-          report('unhandled-rejection', { msg: String(e?.reason?.message ?? e?.reason ?? '') })
-        })
-      } catch { /* ignore */ }
 
       // ⚠ 启动日志：确认 client 半边真的被加载了
       //   （如果控制台看不到这行，说明 client.js 根本没加载，问题在 DSH 扫描层）

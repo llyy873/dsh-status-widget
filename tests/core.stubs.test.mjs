@@ -10,6 +10,7 @@ import {
   clampToWorkArea,
   monitorSignature,
   snapToEdge,
+  hiddenPosition,
 } from '../lib/core/geometry.js'
 import { applyAppearance, resolveTheme, themeAfterEdit } from '../lib/core/theme.js'
 import {
@@ -95,11 +96,38 @@ test('G-13 monitorSignature 格式', () => {
   assert.equal(monitorSignature({}), '')
 })
 
-test('G-14 snapToEdge v1 恒返回 edge null（空壳契约）', () => {
-  const r = snapToEdge({ x: 0, y: 100, workArea: MON.workArea, width: 200 })
-  assert.equal(r.edge, null)
-  assert.equal(r.x, 0)
-  assert.equal(r.y, 100)
+test('G-14 snapToEdge 贴左边缘时吸附（v1 已实现左/右）', () => {
+  // x=0 贴左边缘 → 吸附，edge='left'
+  const r = snapToEdge({ x: 0, y: 100, workArea: MON.workArea, width: 200, threshold: 12, peekPx: 6 })
+  assert.equal(r.edge, 'left')
+  assert.equal(r.x, MON.workArea.x, '吸附到左边缘')
+  assert.equal(r.y, 100, 'y 不变')
+  assert.equal(r.shouldHide, false, '吸附不等于隐藏')
+})
+
+test('G-14b snapToEdge 中间位置不吸附', () => {
+  const r = snapToEdge({ x: 500, y: 100, workArea: MON.workArea, width: 200, threshold: 12 })
+  assert.equal(r.edge, null, '离边缘远 → 不吸附')
+  assert.equal(r.x, 500)
+})
+
+test('G-14c snapToEdge 贴右边缘时吸附', () => {
+  const right = MON.workArea.x + MON.workArea.width - 200
+  const r = snapToEdge({ x: right, y: 100, workArea: MON.workArea, width: 200, threshold: 12, peekPx: 6 })
+  assert.equal(r.edge, 'right')
+  assert.equal(r.x, right, '吸附到右边缘')
+})
+
+test('G-14d hiddenPosition 右边缘隐藏只留 peekPx', () => {
+  const right = MON.workArea.x + MON.workArea.width
+  const p = hiddenPosition({ edge: 'right', x: right - 200, y: 100, width: 200, height: 38, workArea: MON.workArea, peekPx: 6 })
+  assert.equal(p.x, right - 6, '左侧只留 6px 在屏内')
+  assert.equal(p.y, 100)
+})
+
+test('G-14e hiddenPosition 左边缘隐藏', () => {
+  const p = hiddenPosition({ edge: 'left', x: MON.workArea.x, y: 100, width: 200, height: 38, workArea: MON.workArea, peekPx: 6 })
+  assert.equal(p.x, MON.workArea.x - 200 + 6, '右侧只留 6px')
 })
 
 // ══ theme ════════════════════════════════════════════════

@@ -7,6 +7,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -212,14 +213,55 @@ namespace StatusWidget
         }
 
         /// <summary>
+        /// 退出码：用户主动关闭（宿主的 interpretExitCode 认它 → 本次不再拉起）
+        /// </summary>
+        public const int EXIT_USER_CLOSED = 7;
+
+        /// <summary>
         /// 显示右键菜单。
         ///
-        /// v1: 空实现（不做右键菜单）。
-        /// @fill 弹 ContextMenuStrip，含「设置…」「隐藏」「退出」
+        /// @impl v1-full
+        /// @fill 目前只有「退出」一项（设置面板等后续再做）。验收 27。
+        ///
+        /// ⚠ 退出用**退出码 7**：宿主的 backend.interpretExitCode 认它是「用户关闭」
+        ///   → 不重启、不写 leak.log。用 0 语义混淆，用 8 会被当内存泄漏。
         /// </summary>
+        /// <param name="owner">窗口</param>
+        /// <param name="at">屏幕坐标</param>
         public static void ShowContextMenu(Form owner, Point at)
         {
-            // v1: 不做
+            if (owner == null) return;
+
+            try
+            {
+                var menu = new ContextMenuStrip();
+                menu.ShowImageMargin = false;
+
+                var exitItem = new ToolStripMenuItem("退出悬浮窗");
+                exitItem.Click += (s, e) =>
+                {
+                    try
+                    {
+                        // 记一条日志（便于排查「谁关的」）
+                        string dataDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                            ".dsh", "dsh-status-widget");
+                        File.AppendAllText(Path.Combine(dataDir, "widget.log"),
+                            DateTime.Now.ToString("HH:mm:ss")
+                            + " [widget] 用户右键退出（exit 7）" + Environment.NewLine);
+                    }
+                    catch { /* 日志失败也要退出 */ }
+
+                    Environment.Exit(EXIT_USER_CLOSED);
+                };
+                menu.Items.Add(exitItem);
+
+                menu.Show(owner, owner.PointToClient(at));
+            }
+            catch
+            {
+                // 菜单弹不出来不能影响主流程
+            }
         }
 
         /// <summary>

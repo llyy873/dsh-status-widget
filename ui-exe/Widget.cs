@@ -733,6 +733,35 @@ namespace StatusWidget
 
         // ══ 轮询 ══════════════════════════════════════════════
 
+        /// <summary>WM_DPICHANGED（0x02E0）：运行中改显示缩放时系统发它</summary>
+        private const int WM_DPICHANGED = 0x02E0;
+
+        /// <summary>
+        /// 窗口消息处理。
+        ///
+        /// @impl v1-full（验收 76：改缩放不破版）
+        /// @why  AutoScaleMode.None 时 WinForms 不会自动重算 Region，
+        ///       改缩放后圆角裁剪路径还是旧 DPI 的尺寸 → 视觉错位。
+        ///       收到 WM_DPICHANGED 就重建 Region + 重绘。
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+
+            if (m.Msg == WM_DPICHANGED)
+            {
+                try
+                {
+                    // 重建圆角 Region（按当前实际尺寸）
+                    ApplyRegionClip();
+                    Render.ResetFingerprint();
+                    Invalidate();
+                    LogMsg("[dpi] WM_DPICHANGED 已重建 Region");
+                }
+                catch { /* 不能影响消息循环 */ }
+            }
+        }
+
         private void OnPoll(object sender, EventArgs e)
         {
             try
@@ -898,6 +927,21 @@ namespace StatusWidget
             LogMsg("[badge] +" + _badgeCount + "（本帧新增 " + added + "）");
         }
 
+        /// <summary>
+        /// 鼠标是否在胶囊窗口内（验收 11：悬停时不闪）。
+        /// </summary>
+        private bool IsMouseOverWidget()
+        {
+            try
+            {
+                if (!IsHandleCreated || IsDisposed || !Visible) return false;
+                Point screen = Cursor.Position;
+                Rectangle bounds = RectangleToScreen(ClientRectangle);
+                return bounds.Contains(screen);
+            }
+            catch { return false; }
+        }
+
         /// <summary>当前要显示的徽标数（0 = 不显示）。</summary>
         private int CurrentBadgeCount()
         {
@@ -922,6 +966,11 @@ namespace StatusWidget
         private void StartFlash()
         {
             if (!_appearance.FlashEnabled) return;
+
+            // ⚠ 验收 11：鼠标停在胶囊上时不闪 —— 用户正看着，不需要视觉提醒。
+            //   注意只抑制「闪烁」，声音照常（在 DetectTransitions 里独立调用）。
+            if (IsMouseOverWidget()) return;
+
             _flashing = true;
             _flashStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _flashIndex = 0;

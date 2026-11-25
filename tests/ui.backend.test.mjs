@@ -362,14 +362,30 @@ test('BE-3 backend-exe prepare 编译失败抛异常', async () => {
   await assert.rejects(() => b.prepare({}), /编译失败/)
 })
 
-test('BP-1 backend-ps1 probe v1 恒 false（不启用）', () => {
+test('BP-1 backend-ps1 没脚本时 probe 返回 false', () => {
   const b = createBackendPs1({})
-  assert.equal(b.probe(), false, 'v1 不启用 ps1')
+  assert.equal(b.probe(), false, '没 scriptPath → 不启用')
+
+  const b2 = createBackendPs1({ scriptPath: '/x/widget.ps1', exists: () => false })
+  assert.equal(b2.probe(), false, '脚本不存在 → 不启用')
 })
 
-test('BP-2 backend-ps1 prepare 抛 NotImplemented', async () => {
+test('BP-1b backend-ps1 有脚本时 probe 返回 true（验收 49 回退链）', () => {
+  const b = createBackendPs1({ scriptPath: '/x/widget.ps1', exists: () => true })
+  assert.equal(b.probe(), true, '脚本存在 → 启用 ps1 回退')
+})
+
+test('BP-2 backend-ps1 prepare 返回 powershell 启动参数', async () => {
+  const b = createBackendPs1({ scriptPath: '/x/widget.ps1', exists: () => true })
+  const r = await b.prepare()
+  assert.equal(r.command, 'powershell.exe')
+  assert.ok(r.args.includes('-STA'), '必须带 -STA（PowerShell 跑 UI 需要）')
+  assert.ok(r.args.includes('/x/widget.ps1'), '要带上脚本路径')
+})
+
+test('BP-2b backend-ps1 prepare 没脚本时抛错', async () => {
   const b = createBackendPs1({})
-  await assert.rejects(() => b.prepare(), /NotImplemented/)
+  await assert.rejects(() => b.prepare(), /未配置 scriptPath/)
 })
 
 test('BP-3 backend-ps1 契约完整（验收 66）', () => {

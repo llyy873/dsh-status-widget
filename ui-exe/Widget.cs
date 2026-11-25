@@ -42,8 +42,17 @@ namespace StatusWidget
         // ── 状态 ──
         private bool _expanded = false;
 
-        /// <summary>当前展开的工作区（null = 都在折叠状态）</summary>
-        private string _expandedWorkspace = null;
+        /// <summary>
+        /// 已展开的工作区（**多开**，可同时展开多个）。
+        ///
+        /// ⚠ 用 List 保持打开顺序：超出屏幕时从 [0] 开始折叠（最早打开的）。
+        /// ⚠ 显示顺序仍按宿主给的左侧栏顺序，不按这个列表顺序重排。
+        /// </summary>
+        private readonly System.Collections.Generic.List<string> _openWorkspaces =
+            new System.Collections.Generic.List<string>();
+
+        /// <summary>已滚过的行数（向上滚出视口的行数）。</summary>
+        private int _scrollOffset = 0;
 
         private int _hoverIndex = -1;
         private long _lastSnapshotAt = 0;
@@ -390,7 +399,7 @@ namespace StatusWidget
 
             if (_expanded)
             {
-                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex, _expandedWorkspace);
+                Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex, _openWorkspaces, _scrollOffset);
             }
             else
             {

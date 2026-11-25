@@ -80,7 +80,15 @@ namespace StatusWidget
         private int _flashIndex = 0;
 
         // ── 上一份状态（用于判断翻转）──
-        private string _lastCollapsedKey = null;
+        /// <summary>
+        /// 上一帧的 blocked / done 计数。
+        ///
+        /// ⚠ 用「计数差异」而不是聚合 ColorKey：多状态并行时 ColorKey 只反映
+        ///   优先级最高的那个，会导致「blocked 存在时 done 事件被吞」。
+        /// ⚠ 初始 -1 = 还没建基线（第一帧只记数，不响不闪）。
+        /// </summary>
+        private int _lastBlockedCount = -1;
+        private int _lastDoneCount = 0;
 
         // ── 完成徽标 +N（验收 7）──
         /// <summary>徽标数字（本次批次新增的完成数）</summary>
@@ -154,6 +162,12 @@ namespace StatusWidget
 
         /// <summary>启动时间（算运行时长 + warmup）</summary>
         private long _startedAtMs;
+
+        // ── 运行计数（看门狗 leak.log 的 counters，验收 32 要求真实值）──
+        private int _pollCount = 0;
+        private int _flashCount = 0;
+        private int _jumpCount = 0;
+        private int _snapshotCount = 0;
 
         // ── 全屏场景（settings.fullscreen / spec §13）──
         /// <summary>模式检测定时器</summary>
@@ -461,7 +475,11 @@ namespace StatusWidget
                     + ",\"handlesOver\":" + (handlesOver ? "true" : "false")
                     + ",\"gdiOver\":" + (gdiOver ? "true" : "false")
                     + ",\"uptimeMs\":" + (now - _startedAtMs)
-                    + ",\"counters\":{\"polls\":0}"
+                    // ⚠ counters 必须是真实值（验收 32 要求），不能硬编码 0
+                    + ",\"counters\":{\"polls\":" + _pollCount
+                    + ",\"flashes\":" + _flashCount
+                    + ",\"jumps\":" + _jumpCount
+                    + ",\"snapshots\":" + _snapshotCount + "}"
                     + ",\"exitCode\":8"
                     + ",\"restart\":\"suppressed-until-dsh-restart\""
                     + "}";
@@ -516,7 +534,7 @@ namespace StatusWidget
         {
             try
             {
-                Rectangle screen = Screen.FromPoint(Location).Bounds;
+                Rectangle screen = ScreenForWidget().Bounds;
                 PowerMode.Probe probe = PowerMode.Detect(_appearance.FullscreenEnabled, screen);
 
                 long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -621,15 +639,29 @@ namespace StatusWidget
             // 窗口显示/隐藏
             try
             {
-                if (hideWindow && Visible)
+                // ⚠ 修复：原来用 `hideWindow && Visible` 才设标记。
+                //   如果窗口本来就不可见（Visible 已 false），标记不会设 true，
+                //   之后恢复时 `!_hiddenByGameMode` 成立但也不进 Show 分支
+                //   → **窗口永久不再出现**。改成无条件记标记。
+                if (hideWindow)
                 {
-                    _hiddenByGameMode = true;
-                    Hide();
+                    if (Visible)
+                    {
+                        _hiddenByGameMode = true;
+                        Hide();
+                    }
+                    else
+                    {
+                        _hiddenByGameMode = true;
+                    }
                 }
-                else if (!hideWindow && _hiddenByGameMode)
+                else if (_hiddenByGameMode)
                 {
                     _hiddenByGameMode = false;
                     Show();
+                    // Show 后补一次重绘（有时 Show 不会立即触发 OnPaint 内容更新）
+                    Render.ResetFingerprint();
+                    Invalidate();
                 }
             }
             catch { }
@@ -650,10 +682,11 @@ namespace StatusWidget
 
             try
             {
-                Rectangle wa = Screen.FromPoint(_snappedPos).WorkingArea;
+                Rectangle wa = ScreenForWidget().WorkingArea;
                 int usePeek = peek > 0 ? peek : _appearance.EdgePeekPx;
                 Point target = Interact.HiddenPosition(_edgeSide, _snappedPos, Size, wa, usePeek);
-                Location = target;
+                // ⚠ 走动画而不是瞬跳（避免位置突跳）
+                StartEdgeAnim(target);
             }
             catch { }
         }
@@ -662,6 +695,26 @@ namespace StatusWidget
         private int EffectivePeekPx()
         {
             return _peekOverride > 0 ? _peekOverride : _appearance.EdgePeekPx;
+        }
+
+        /// <summary>
+        /// 取胶囊所在的屏幕。
+        ///
+        /// ⚠ 贴边隐藏时 Location 可能在屏幕外（左隐藏是负坐标），
+        ///   Screen.FromPoint 对屏外点虽多数情况能返回最近的屏，但不保证。
+        ///   已吸附时优先用 _snappedPos（一定在屏内）。
+        /// </summary>
+        private Screen ScreenForWidget()
+        {
+            try
+            {
+                Point p = _edgeSide != Interact.EdgeSide.None ? _snappedPos : Location;
+                return Screen.FromPoint(p);
+            }
+            catch
+            {
+                return Screen.PrimaryScreen;
+            }
         }
 
         /// <summary>
@@ -766,6 +819,7 @@ namespace StatusWidget
         {
             try
             {
+                _pollCount += 1;
                 // 性能机制 1：settings 用 mtime 检查
                 string settingsPath = Path.Combine(_dataDir, "settings.json");
                 long mtime = FileMtime(settingsPath);
@@ -788,6 +842,7 @@ namespace StatusWidget
                 Snapshot next = JsonReader.ReadSnapshot(snapPath);
                 if (next != null)
                 {
+                    _snapshotCount += 1;
                     _lastSnapshotAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     DetectTransitions(next);
                     _snapshot = next;
@@ -837,41 +892,55 @@ namespace StatusWidget
         /// <summary>检测状态翻转（触发闪烁和声音）。</summary>
         private void DetectTransitions(Snapshot next)
         {
-            string key = (next.Collapsed == null || next.Collapsed.ColorKey == null) ? "idle" : next.Collapsed.ColorKey;
-
             // ⚠ 完成徽标 +N（验收 7）：数本帧新增的 done 会话
             UpdateDoneBadge(next);
 
+            int blocked = next == null ? 0 : next.Blocked;
+            int done = next == null ? 0 : next.Done;
+
             // 第一次快照只建基线，不响不闪
-            if (_lastCollapsedKey == null)
+            if (_lastBlockedCount < 0)
             {
-                _lastCollapsedKey = key;
+                _lastBlockedCount = blocked;
+                _lastDoneCount = done;
                 return;
             }
 
-            if (key == _lastCollapsedKey) return;
+            // ⚠ 关键修复：**按各状态计数差异判断**，不能用聚合 ColorKey。
+            //
+            //   旧实现用 `next.Collapsed.ColorKey`（优先级最高的那个）判断翻转，
+            //   在「多状态并行」下会漏报：
+            //     状态从  blocked=1, done=0  →  blocked=1, done=1
+            //     ColorKey 前后都是 "blocked" → 判定「没变化」→ 直接 return
+            //     → 用户听不到完成音、看不到闪烁（这是核心功能漏报）。
+            //
+            //   改成逐状态比较计数：任何状态「数量增加」都触发对应提醒。
 
-            // 翻入 blocked → 按 kind 选声音
-            if (key == "blocked")
+            bool blockedAdded = blocked > _lastBlockedCount;
+            bool doneAdded = done > _lastDoneCount;
+
+            // ① 新增 blocked → 按 kind 选声音（报错用低音）
+            if (blockedAdded)
             {
                 string kind = FindBlockedKind(next);
                 Audio.PlaySound(kind == "error" ? "error" : "blocked", _appearance);
             }
-            // 翻入 done → 闪 + 两声
-            else if (key == "done")
+
+            // ② 新增 done → 闪 + 两声
+            if (doneAdded)
             {
                 StartFlash();
                 Audio.PlaySound("done", _appearance);
             }
 
-            // ⚠ 贴边隐藏时：状态变化自动弹出提醒（spec §4.4-7）
-            //   翻入 blocked / done 都算「出事」，触发一次弹出（有冷却）
-            if (key == "blocked" || key == "done")
+            // ③ 贴边隐藏时：状态变化自动弹出提醒（spec §4.4-7，有冷却）
+            if (blockedAdded || doneAdded)
             {
                 MaybePopOutOnEvent();
             }
 
-            _lastCollapsedKey = key;
+            _lastBlockedCount = blocked;
+            _lastDoneCount = done;
         }
 
         /// <summary>
@@ -973,6 +1042,7 @@ namespace StatusWidget
 
             _flashing = true;
             _flashStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _flashCount += 1;
             _flashIndex = 0;
             _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
             _flashTimer.Start();
@@ -1384,7 +1454,7 @@ namespace StatusWidget
                 return;
             }
 
-            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Rectangle wa = ScreenForWidget().WorkingArea;
             Interact.EdgeSnapResult r = Interact.DetectEdge(
                 Location.X, Location.Y, Width, Height, wa, _appearance.EdgeThreshold);
 
@@ -1415,7 +1485,7 @@ namespace StatusWidget
             if (_edgeSide == Interact.EdgeSide.None || _edgeHidden) return;
             if (_expanded) return;   // 展开态不隐藏（会挡住列表）
 
-            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Rectangle wa = ScreenForWidget().WorkingArea;
             Point hidden = Interact.HiddenPosition(
                 _edgeSide, _snappedPos, Size, wa, EffectivePeekPx());
 
@@ -1443,6 +1513,11 @@ namespace StatusWidget
         private void StartEdgeAnim(Point to)
         {
             int dur = Math.Max(0, _appearance.EdgeAnimMs);
+
+            // ⚠ 动画互斥：尺寸动画和贴边动画都改 Location，同时跑会互相覆盖
+            //   （典型场景：贴边弹出动画中用户点开胶囊 → 位置抖动）
+            try { _sizeAnimTimer.Stop(); } catch { }
+
             if (dur <= 0)
             {
                 Location = to;
@@ -1490,6 +1565,9 @@ namespace StatusWidget
             if (!_appearance.EdgeEnabled || !_appearance.EdgePopOutOnEvent) return;
             if (_edgeSide == Interact.EdgeSide.None) return;
             if (!_edgeHidden && !_poppedOut) return;
+            // ⚠ game 模式下窗口本来就被隐藏（用户要求不弹），这里再弹一次没意义，
+            //   而且会把 _edgeHidden 置 false，导致恢复可见时位置错误。
+            if (_hiddenByGameMode) return;
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (now - _lastPopOutMs < _appearance.EdgePopOutCooldownMs) return;
@@ -1738,7 +1816,7 @@ namespace StatusWidget
             foreach (var ws in _openWorkspaces) rows += CountFilteredSessionsIn(ws);
 
             // 高度：状态行 + 行 + 边距，封顶工作区
-            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Rectangle wa = ScreenForWidget().WorkingArea;
             int desiredHeight = ExpandedHeaderHeight + Math.Max(1, rows) * RowHeight + RowPadding * 2;
             int maxHeight = wa.Height - 40;
             int h = Math.Min(desiredHeight, maxHeight);
@@ -1774,6 +1852,9 @@ namespace StatusWidget
                 ClampToWorkArea();
                 return;
             }
+
+            // ⚠ 动画互斥：停掉贴边动画（两者都改 Location）
+            try { _edgeAnimTimer.Stop(); } catch { }
 
             _sizeFromW = Width;
             _sizeFromH = Height;
@@ -1895,7 +1976,7 @@ namespace StatusWidget
         /// <summary>把当前窗口夹到工作区内。</summary>
         private void ClampToWorkArea()
         {
-            Rectangle wa = Screen.FromPoint(Location).WorkingArea;
+            Rectangle wa = ScreenForWidget().WorkingArea;
             int x = Location.X;
             int y = Location.Y;
             if (x + Width > wa.Right) x = wa.Right - Width;
@@ -2000,6 +2081,7 @@ namespace StatusWidget
 
                 // ① 先激活 DSH 窗口（替代无效的 dsh://open）
                 //    最小化时页面被节流，激活后定时器恢复，命令才会被及时消费。
+                _jumpCount += 1;
                 bool activated = Interact.ActivateDsh();
                 if (activated)
                 {
@@ -2146,6 +2228,23 @@ namespace StatusWidget
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            // ⚠ spec 要求：**展开态直接退出程序 → 下次启动回到展开前的位置**。
+            //   原来这里直接 exit，没保存位置 → 下次启动落在展开态的大窗口位置。
+            //   贴边隐藏时也要存吸附位置（不是屏幕外的隐藏位置）。
+            try
+            {
+                if (_expanded && _hasCollapsedRect)
+                {
+                    Location = _collapsedRect.Location;
+                }
+                else if (_edgeHidden)
+                {
+                    Location = _snappedPos;
+                }
+                SavePosition();
+            }
+            catch { }
+
             // 用户关闭 → 退出码 7（宿主不重启）
             Environment.Exit(EXIT_USER_CLOSED);
         }

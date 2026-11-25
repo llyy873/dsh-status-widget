@@ -256,6 +256,13 @@ namespace StatusWidget
                 };
                 menu.Items.Add(exitItem);
 
+                // ⚠ 关闭后立刻释放：菜单每次右键都 new，不 Dispose 会持续泄漏
+                //   GDI/句柄（每个 ContextMenuStrip 含若干 ToolStripItem 与原生句柄）。
+                menu.Closed += (s2, e2) =>
+                {
+                    try { menu.Dispose(); } catch { }
+                };
+
                 menu.Show(owner, owner.PointToClient(at));
             }
             catch

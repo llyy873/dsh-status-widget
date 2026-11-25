@@ -41,14 +41,28 @@ window.__ModuleLoader__.load({
       loading: '加载中…',
       loadFailed: '加载失败',
       groupSize: '尺寸与行为',
-      groupColor: '状态颜色（浅色）',
+      groupColor: '状态颜色',
       groupSound: '声音',
       groupAppearance: '外观',
       collapsedHeight: '收起态高度',
       collapsedMinWidth: '收起态最小宽度',
+      collapsedMaxWidth: '收起态最大宽度',
       expandedWidth: '展开态宽度',
       fontSize: '字号',
       maxRows: '展开最大行数',
+      expandAnimMs: '展开动画时长',
+      flashTimes: '闪烁次数',
+      flashScale: '闪烁缩放',
+      doneLingerMin: '完成保留时长',
+      edgeEnabled: '贴边隐藏',
+      sizeHint: '收起态宽度在最小/最大之间按文案长度自适应。完成保留时长到期后，完成的会话转「空闲」并从胶囊消散。闪烁次数填 0 可关闭闪烁。',
+      colorLight: '浅色主题',
+      colorDark: '深色主题',
+      colorHint: '圆点与文字用这里的颜色。深色主题目前仅在系统深色模式下生效（待实现）。',
+      theme: '视觉主题',
+      resetAll: '恢复默认',
+      resetHint: '把所有设置恢复成默认值',
+      resetConfirm: '确定把所有设置恢复成默认值吗？',
       blocked: '需处理',
       running: '进行中',
       done: '完成',
@@ -65,6 +79,10 @@ window.__ModuleLoader__.load({
       hint: '改动约 0.5 秒后悬浮窗生效。',
       rowUnit: '行',
       px: 'px',
+      ms: 'ms',
+      times: '次',
+      pctOfBase: '%',
+      minUnit: '分',
     }
 
     const EN = {
@@ -72,14 +90,28 @@ window.__ModuleLoader__.load({
       loading: 'Loading…',
       loadFailed: 'Load failed',
       groupSize: 'Size & Behavior',
-      groupColor: 'State Colors (Light)',
+      groupColor: 'State Colors',
       groupSound: 'Sound',
       groupAppearance: 'Appearance',
       collapsedHeight: 'Collapsed height',
       collapsedMinWidth: 'Collapsed min width',
+      collapsedMaxWidth: 'Collapsed max width',
       expandedWidth: 'Expanded width',
       fontSize: 'Font size',
       maxRows: 'Max rows',
+      expandAnimMs: 'Expand animation',
+      flashTimes: 'Flash count',
+      flashScale: 'Flash scale',
+      doneLingerMin: 'Done display time',
+      edgeEnabled: 'Edge hiding',
+      sizeHint: 'Collapsed width auto-fits between min and max. Once the done display time passes, finished sessions turn idle and fade off the capsule. Set flash count to 0 to disable flashing.',
+      colorLight: 'Light theme',
+      colorDark: 'Dark theme',
+      colorHint: 'Dots and text use these colors. The dark palette only applies in system dark mode (not implemented yet).',
+      theme: 'Visual theme',
+      resetAll: 'Restore defaults',
+      resetHint: 'Reset every setting to its default value',
+      resetConfirm: 'Reset all settings to their defaults?',
       blocked: 'Blocked',
       running: 'Running',
       done: 'Done',
@@ -96,6 +128,10 @@ window.__ModuleLoader__.load({
       hint: 'Changes apply to the widget in about 0.5s.',
       rowUnit: 'rows',
       px: 'px',
+      ms: 'ms',
+      times: '×',
+      pctOfBase: '%',
+      minUnit: 'min',
     }
 
     /** 当前语言的字典 */
@@ -427,6 +463,27 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      /**
+       * 恢复全部默认值（DELETE /settings → 宿主写 DEFAULT_SETTINGS）。
+       */
+      const resetAll = React.useCallback(async () => {
+        if (!globalThis.confirm?.(dict.resetConfirm)) return
+        try {
+          const res = await fetch('/dsh-status-widget/settings', {
+            method: 'DELETE',
+            credentials: 'include',
+          })
+          if (res.ok) {
+            const value = await res.json()
+            setSettings(value ?? {})
+          } else {
+            console.warn('[status-widget] 恢复默认失败:', res.status)
+          }
+        } catch (err) {
+          console.warn('[status-widget] 恢复默认失败:', err)
+        }
+      }, [])
+
       if (loading) {
         return h('div', { style: { padding: 32, opacity: 0.6 } }, dict.loading)
       }
@@ -438,8 +495,12 @@ window.__ModuleLoader__.load({
       const collapsed = s.collapsed ?? {}
       const expanded = s.expanded ?? {}
       const appearance = s.appearance ?? {}
-      const colors = s.colors?.light ?? {}
+      const colorsLight = s.colors?.light ?? {}
+      const colorsDark = s.colors?.dark ?? {}
       const sound = s.sound ?? {}
+      const flashCfg = s.flash ?? {}
+      const edgeCfg = s.edge ?? {}
+      const doneLingerMin = Math.round((s.doneLingerMs ?? 120000) / 60000)
 
       return h('div', {
         style: {
@@ -456,22 +517,42 @@ window.__ModuleLoader__.load({
         group(dict.groupSize, [
           stepper(dict.collapsedHeight, collapsed.height ?? 32, 24, 48, dict.px,
             v => patch({ collapsed: { height: v } })),
-          stepper(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 120, 400, dict.px,
+          stepper(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 100, 240, dict.px,
             v => patch({ collapsed: { minWidth: v } })),
+          stepper(dict.collapsedMaxWidth, collapsed.maxWidth ?? 260, 160, 400, dict.px,
+            v => patch({ collapsed: { maxWidth: v } })),
           stepper(dict.expandedWidth, expanded.width ?? 320, 240, 800, dict.px,
             v => patch({ expanded: { width: v } })),
+          stepper(dict.maxRows, expanded.maxRows ?? 5, 1, 20, dict.rowUnit,
+            v => patch({ expanded: { maxRows: v } })),
           stepper(dict.fontSize, s.fontSize ?? 12, 10, 22, dict.px,
             v => patch({ fontSize: v })),
-          stepper(dict.maxRows, expanded.maxRows ?? 5, 1, 10, dict.rowUnit,
-            v => patch({ expanded: { maxRows: v } })),
+          stepper(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
+            v => patch({ expanded: { animMs: v } })),
+          stepper(dict.flashTimes, flashCfg.times ?? 10, 0, 30, dict.times,
+            v => patch({ flash: { times: v } })),
+          stepper(dict.flashScale, Math.round((flashCfg.scale ?? 1.04) * 100), 100, 110, dict.pctOfBase,
+            v => patch({ flash: { scale: v / 100 } })),
+          stepper(dict.doneLingerMin, doneLingerMin, 1, 60, dict.minUnit,
+            v => patch({ doneLingerMs: v * 60000 })),
+          toggle(dict.edgeEnabled, edgeCfg.enabled !== false,
+            v => patch({ edge: { enabled: v } })),
+          hint(dict.sizeHint),
         ]),
 
-        // ── 组 2：状态颜色 ──
+        // ── 组 2：状态颜色（浅色 + 深色）──
         group(dict.groupColor, [
-          colorRow(dict.blocked, colors.blocked ?? '#E8A33D', v => patch({ colors: { light: { blocked: v } } })),
-          colorRow(dict.running, colors.running ?? '#2EA043', v => patch({ colors: { light: { running: v } } })),
-          colorRow(dict.done, colors.done ?? '#D93F36', v => patch({ colors: { light: { done: v } } })),
-          colorRow(dict.idle, colors.idle ?? '#B8B8B8', v => patch({ colors: { light: { idle: v } } })),
+          h('div', { style: SUBHEAD }, dict.colorLight),
+          colorRow(dict.blocked, colorsLight.blocked ?? '#E8A33D', v => patch({ colors: { light: { blocked: v } } })),
+          colorRow(dict.running, colorsLight.running ?? '#2EA043', v => patch({ colors: { light: { running: v } } })),
+          colorRow(dict.done, colorsLight.done ?? '#D93F36', v => patch({ colors: { light: { done: v } } })),
+          colorRow(dict.idle, colorsLight.idle ?? '#B8B8B8', v => patch({ colors: { light: { idle: v } } })),
+          h('div', { style: SUBHEAD }, dict.colorDark),
+          colorRow(dict.blocked, colorsDark.blocked ?? '#F0B44A', v => patch({ colors: { dark: { blocked: v } } })),
+          colorRow(dict.running, colorsDark.running ?? '#3FB950', v => patch({ colors: { dark: { running: v } } })),
+          colorRow(dict.done, colorsDark.done ?? '#F0655B', v => patch({ colors: { dark: { done: v } } })),
+          colorRow(dict.idle, colorsDark.idle ?? '#6E6E6E', v => patch({ colors: { dark: { idle: v } } })),
+          hint(dict.colorHint),
         ]),
 
         // ── 组 3：声音 ──
@@ -488,17 +569,38 @@ window.__ModuleLoader__.load({
 
         // ── 组 4：外观 ──
         group(dict.groupAppearance, [
+          selectRow(dict.theme, s.theme ?? 'macos',
+            [['macos', 'macOS'], ['default', 'Default'], ['minimal', 'Minimal']],
+            v => patch({ theme: v })),
+          textRow(dict.fontFamily, appearance.fontFamily ?? 'Segoe UI',
+            v => patch({ appearance: { fontFamily: v } })),
           stepper(dict.cornerRadius, appearance.cornerRadius ?? 16, 0, 24, dict.px,
             v => patch({ appearance: { cornerRadius: v } })),
           stepper(dict.dotSize, appearance.dotSize ?? 6, 4, 12, dict.px,
             v => patch({ appearance: { dotSize: v } })),
-          textRow(dict.fontFamily, appearance.fontFamily ?? 'Segoe UI',
-            v => patch({ appearance: { fontFamily: v } })),
           selectRow(dict.backdrop, appearance.backdrop ?? 'acrylic',
             [['acrylic', 'Acrylic'], ['mica', 'Mica'], ['solid', 'Solid']],
             v => patch({ appearance: { backdrop: v } })),
           hint(dict.hint),
         ]),
+
+        // ── 恢复默认 ──
+        h('div', { style: { padding: '18px 0 8px', display: 'flex', alignItems: 'center', gap: 12 } },
+          h('button', {
+            type: 'button',
+            onClick: resetAll,
+            style: {
+              padding: '7px 16px',
+              fontSize: 13,
+              borderRadius: 8,
+              border: '1px solid var(--dsw-alias-border-l2, #ddd)',
+              background: 'transparent',
+              color: 'inherit',
+              cursor: 'pointer',
+            },
+          }, dict.resetAll),
+          h('span', { style: { fontSize: 12, opacity: 0.55 } }, dict.resetHint),
+        ),
       )
     }
 
@@ -512,6 +614,15 @@ window.__ModuleLoader__.load({
       borderBottom: '0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08))',
     }
     const ROW_TEXT = { flex: 1, minWidth: 0, fontSize: 14, color: 'var(--dsw-alias-label-primary, #222)' }
+    /** 分组内的小标题（如「浅色」「深色」） */
+    const SUBHEAD = {
+      padding: '14px 0 6px',
+      fontSize: 12,
+      fontWeight: 600,
+      letterSpacing: 0.3,
+      opacity: 0.55,
+      color: 'var(--dsw-alias-label-primary, #222)',
+    }
     const GROUP = { display: 'flex', flexDirection: 'column', padding: '8px 0 16px' }
     const GROUP_TITLE = {
       margin: '0 0 4px',

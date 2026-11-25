@@ -148,6 +148,13 @@ namespace StatusWidget
         private long _sizeAnimStartMs;
         private int _sizeAnimDurMs;
 
+        // ── 内存看门狗（settings.memory）──
+        /// <summary>看门狗定时器</summary>
+        private System.Windows.Forms.Timer _memTimer;
+
+        /// <summary>启动时间（算运行时长 + warmup）</summary>
+        private long _startedAtMs;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -313,6 +320,13 @@ namespace StatusWidget
             _sizeAnimTimer.Interval = 16;
             _sizeAnimTimer.Tick += OnSizeAnimTick;
 
+            // 内存看门狗（验收 32/33）
+            _startedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _memTimer = new System.Windows.Forms.Timer();
+            _memTimer.Interval = Math.Max(1000, _appearance.MemCheckMs);
+            _memTimer.Tick += OnMemCheckTick;
+            _memTimer.Start();
+
             // ⚠ 休眠/唤醒监听（验收 75：唤醒不能误判宿主已死而自杀）
             try
             {
@@ -355,6 +369,112 @@ namespace StatusWidget
                 }));
             }
             catch { }
+        }
+
+        // ══ 内存看门狗（验收 32/33）══════════════════════════════
+
+        [DllImport("user32.dll")]
+        private static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+
+        /// <summary>GDI 对象数（0 = GDI，1 = USER）</summary>
+        private static int GetGdiCount()
+        {
+            try
+            {
+                uint n = GetGuiResources(Process.GetCurrentProcess().Handle, 0);
+                return (int)n;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 看门狗周期检查。
+        ///
+        /// ⚠ warmup 内不检查（躲开启动抖动）。
+        /// ⚠ 三项任一超「基线 × 倍数」→ 写 leak.log + 退出码 8（本次不再拉起）。
+        /// </summary>
+        private void OnMemCheckTick(object sender, EventArgs e)
+        {
+            try
+            {
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (now - _startedAtMs < _appearance.MemWarmupMs) return;
+
+                Process proc = Process.GetCurrentProcess();
+                double privateMb = proc.PrivateMemorySize64 / 1024.0 / 1024.0;
+                int handles = proc.HandleCount;
+                int gdi = GetGdiCount();
+
+                double mult = Math.Max(1.01, _appearance.MemMultiplier);
+
+                double privateLimit = _appearance.MemBaselinePrivateMB * mult;
+                double handleLimit = _appearance.MemBaselineHandles * mult;
+                double gdiLimit = _appearance.MemBaselineGdi * mult;
+
+                bool privateOver = privateMb > privateLimit;
+                bool handlesOver = handles > handleLimit;
+                bool gdiOver = gdi > 0 && gdi > gdiLimit;
+
+                if (!privateOver && !handlesOver && !gdiOver) return;
+
+                // 判定泄漏 → 写 leak.log 并自杀（退出码 8）
+                var entry = "{"
+                    + "\"kind\":\"leak-detected\""
+                    + ",\"baselinePrivateMB\":" + _appearance.MemBaselinePrivateMB
+                    + ",\"currentPrivateMB\":" + Math.Round(privateMb, 1)
+                    + ",\"baselineHandles\":" + _appearance.MemBaselineHandles
+                    + ",\"currentHandles\":" + handles
+                    + ",\"baselineGdi\":" + _appearance.MemBaselineGdi
+                    + ",\"currentGdi\":" + gdi
+                    + ",\"multiplier\":" + Math.Round(mult, 3)
+                    + ",\"privateOver\":" + (privateOver ? "true" : "false")
+                    + ",\"handlesOver\":" + (handlesOver ? "true" : "false")
+                    + ",\"gdiOver\":" + (gdiOver ? "true" : "false")
+                    + ",\"uptimeMs\":" + (now - _startedAtMs)
+                    + ",\"counters\":{\"polls\":0}"
+                    + ",\"exitCode\":8"
+                    + ",\"restart\":\"suppressed-until-dsh-restart\""
+                    + "}";
+
+                WriteLeakLog(entry);
+
+                // 退出码 8：宿主认「不重启」
+                Environment.Exit(8);
+            }
+            catch
+            {
+                // 看门狗自身出错不能影响主流程
+            }
+        }
+
+        /// <summary>
+        /// 写 leak.log（JSON Lines，超 256KB 滚动到 .1/.2）。
+        /// </summary>
+        private void WriteLeakLog(string jsonLine)
+        {
+            try
+            {
+                string leakPath = Path.Combine(_dataDir, "leak.log");
+
+                // 超过 256KB → 滚动（leak.log → .1 → .2，最多 2 份）
+                try
+                {
+                    var fi = new FileInfo(leakPath);
+                    if (fi.Exists && fi.Length >= 256 * 1024)
+                    {
+                        string p2 = leakPath + ".2";
+                        string p1 = leakPath + ".1";
+                        if (File.Exists(p2)) File.Delete(p2);
+                        if (File.Exists(p1)) File.Move(p1, p2);
+                        File.Move(leakPath, p1);
+                    }
+                }
+                catch { /* 滚动失败也要继续写 */ }
+
+                string line = "{\"at\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "," + jsonLine.Substring(1) + Environment.NewLine;
+                File.AppendAllText(leakPath, line);
+            }
+            catch { /* 写日志失败不能影响退出 */ }
         }
 
         /// <summary>
@@ -1807,6 +1927,9 @@ namespace StatusWidget
                 // 展开/收起尺寸动画定时器
                 if (_sizeAnimTimer != null) _sizeAnimTimer.Stop();
                 if (_sizeAnimTimer != null) _sizeAnimTimer.Dispose();
+                // 内存看门狗定时器
+                if (_memTimer != null) _memTimer.Stop();
+                if (_memTimer != null) _memTimer.Dispose();
                 // 取消电源事件订阅（防泄漏）
                 try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }

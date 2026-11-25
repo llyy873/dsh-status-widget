@@ -76,10 +76,46 @@ test('LK-4 size 文件不存在返回 0（不崩）', async () => {
   assert.equal(await log.size(), 0)
 })
 
-test('LK-5 rotate v1 返回 false（空壳契约）', async () => {
+test('LK-5 rotate 把 leak.log 滚到 .1（v1-full）', async () => {
   const fs = createFakeFs()
-  const log = createLeakLog({ fs, path: '/leak.log' })
-  assert.equal(await log.rotate(), false, 'v1 不滚动')
+  const log = createLeakLog({ fs, path: '/leak.log', keep: 2 })
+  await log.append({ kind: 'a' })
+  assert.ok(fs.files.has('/leak.log'), '先有主文件')
+
+  const ok = await log.rotate()
+  assert.equal(ok, true)
+  assert.ok(!fs.files.has('/leak.log'), '主文件被移走')
+  assert.ok(fs.files.has('/leak.log.1'), '滚到 .1')
+})
+
+test('LK-5b rotate 最多保留 keep 份（旧的被删）', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log', keep: 2 })
+  // 造出 .1 和 .2
+  fs.files.set('/leak.log', { data: 'cur', mtime: 1 })
+  fs.files.set('/leak.log.1', { data: 'old1', mtime: 2 })
+  fs.files.set('/leak.log.2', { data: 'old2', mtime: 3 })
+
+  await log.rotate()
+  // keep=2：.2 被删，.1 → .2，主 → .1
+  assert.ok(!fs.files.has('/leak.log'), '主文件被移走')
+  assert.ok(fs.files.has('/leak.log.1'), '滚动后 .1 存在')
+  assert.ok(fs.files.has('/leak.log.2'), '.2 存在（旧的 .1 挪过来）')
+  assert.equal(fs.files.get('/leak.log.1').data, 'cur', '.1 是刚才的主文件内容')
+})
+
+test('LK-5c appendWithRotate 超限才滚动', async () => {
+  const fs = createFakeFs()
+  const log = createLeakLog({ fs, path: '/leak.log', maxBytes: 50, keep: 2 })
+  // 没超限：直接追加，不滚
+  await log.appendWithRotate({ kind: 'small' })
+  assert.ok(fs.files.has('/leak.log'))
+  assert.ok(!fs.files.has('/leak.log.1'), '没超限不该滚动')
+
+  // 撑到超限
+  fs.files.set('/leak.log', { data: 'x'.repeat(60), mtime: 99 })
+  await log.appendWithRotate({ kind: 'big' })
+  assert.ok(fs.files.has('/leak.log.1'), '超限后应滚动')
 })
 
 test('LK-6 config 暴露 maxBytes / keep', () => {

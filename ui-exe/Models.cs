@@ -148,6 +148,14 @@ namespace StatusWidget
         public bool EdgePopOutOnEvent = true;
         public int EdgePopOutCooldownMs = 5000;
 
+        // ── 内存看门狗（settings.memory，设置页不显示）──
+        public double MemBaselinePrivateMB = 30;
+        public int MemBaselineHandles = 400;
+        public int MemBaselineGdi = 60;
+        public double MemMultiplier = 1.8;
+        public int MemCheckMs = 60000;
+        public int MemWarmupMs = 120000;
+
         public string ColorFor(string colorKey)
         {
             switch (colorKey)
@@ -345,6 +353,18 @@ namespace StatusWidget
                     a.EdgeAnimMs = GetInt(edge, "animMs", a.EdgeAnimMs);
                     a.EdgePopOutOnEvent = GetBool(edge, "popOutOnEvent", a.EdgePopOutOnEvent);
                     a.EdgePopOutCooldownMs = GetInt(edge, "popOutCooldownMs", a.EdgePopOutCooldownMs);
+                }
+
+                // 内存看门狗（settings.memory）
+                Dictionary<string, object> memory = GetDict(root, "memory");
+                if (memory != null)
+                {
+                    a.MemBaselinePrivateMB = GetDouble(memory, "baselinePrivateMB", a.MemBaselinePrivateMB);
+                    a.MemBaselineHandles = GetInt(memory, "baselineHandles", a.MemBaselineHandles);
+                    a.MemBaselineGdi = GetInt(memory, "baselineGdi", a.MemBaselineGdi);
+                    a.MemMultiplier = GetDouble(memory, "baselineMultiplier", a.MemMultiplier);
+                    a.MemCheckMs = GetInt(memory, "checkMs", a.MemCheckMs);
+                    a.MemWarmupMs = GetInt(memory, "warmupMs", a.MemWarmupMs);
                 }
 
                 Dictionary<string, object> colors = GetDict(root, "colors");

@@ -54,7 +54,10 @@ window.__ModuleLoader__.load({
       done: '完成',
       idle: '空闲',
       soundEnabled: '启用声音',
-      soundHint: 'v1 用系统蜂鸣：需处理一声、报错两声低音、完成两声高音。',
+      soundBlocked: '等审批音量',
+      soundDone: '完成音量',
+      soundError: '报错音量',
+      soundHint: '三档音量独立。0% = 该档静音。声音用内存生成的 WAV 播放，拖动滑杆停手约 0.4 秒后保存。',
       cornerRadius: '圆角',
       dotSize: '状态点大小',
       fontFamily: '字体',
@@ -82,7 +85,10 @@ window.__ModuleLoader__.load({
       done: 'Done',
       idle: 'Idle',
       soundEnabled: 'Enable sound',
-      soundHint: 'v1 uses system beeps: one for blocked, two low for error, two high for done.',
+      soundBlocked: 'Blocked volume',
+      soundDone: 'Done volume',
+      soundError: 'Error volume',
+      soundHint: 'Three independent volumes. 0% mutes that slot. Sounds play from an in-memory WAV; the slider saves about 0.4s after you stop dragging.',
       cornerRadius: 'Corner radius',
       dotSize: 'Dot size',
       fontFamily: 'Font family',
@@ -471,6 +477,12 @@ window.__ModuleLoader__.load({
         // ── 组 3：声音 ──
         group(dict.groupSound, [
           toggle(dict.soundEnabled, sound.enabled !== false, v => patch({ sound: { enabled: v } })),
+          volumeRow(dict.soundBlocked, sound.blocked?.volume ?? 0.6,
+            v => patch({ sound: { blocked: { volume: v } } }), sound.enabled === false),
+          volumeRow(dict.soundDone, sound.done?.volume ?? 0.6,
+            v => patch({ sound: { done: { volume: v } } }), sound.enabled === false),
+          volumeRow(dict.soundError, sound.error?.volume ?? 0.6,
+            v => patch({ sound: { error: { volume: v } } }), sound.enabled === false),
           hint(dict.soundHint),
         ]),
 
@@ -622,6 +634,57 @@ window.__ModuleLoader__.load({
     /** 生成颜色行的元素（供 group 用）。 */
     function colorRow(label, value, onChange) {
       return h(ColorRow, { key: label, label, value, onChange })
+    }
+
+    /**
+     * 音量行（**React 组件**）。
+     *
+     * ⚠ 必须是独立组件（同 ColorRow）：它内部用 useState/useRef/useEffect，
+     *   作为普通函数调用会把 hook 挂到 SettingsPage 上 → React #310。
+     *
+     * ⚠ 拖滑杆时只更新本地显示，停手 400ms 才提交（patch 无防抖，
+     *   不防抖会每像素发一次 POST）。
+     */
+    function VolumeRow({ label, value, onChange, muted }) {
+      const [local, setLocal] = React.useState(value)
+      const timerRef = React.useRef(null)
+
+      React.useEffect(() => { setLocal(value) }, [value])
+
+      // 卸载时清定时器
+      React.useEffect(() => () => {
+        if (timerRef.current) clearTimeout(timerRef.current)
+      }, [])
+
+      const pct = Math.round((Number(local) || 0) * 100)
+
+      const handle = (next) => {
+        setLocal(next)
+        if (timerRef.current) clearTimeout(timerRef.current)
+        timerRef.current = setTimeout(() => { onChange(next) }, 400)
+      }
+
+      return h('div', { style: { ...ROW, opacity: muted ? 0.45 : 1 } },
+        h('div', { style: ROW_TEXT }, label),
+        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 190 } },
+          h('input', {
+            type: 'range',
+            min: 0,
+            max: 100,
+            step: 5,
+            value: pct,
+            disabled: !!muted,
+            onChange: e => handle(Number(e.target.value) / 100),
+            style: { flex: 1, minWidth: 120, accentColor: 'var(--dsw-alias-brand-primary, #111)' },
+          }),
+          h('span', { style: { ...VALUE, minWidth: 42, textAlign: 'right' } }, pct === 0 ? '静音' : pct + '%'),
+        ),
+      )
+    }
+
+    /** 生成音量行的元素（供 group 用）。 */
+    function volumeRow(label, value, onChange, muted) {
+      return h(VolumeRow, { key: label, label, value, onChange, muted })
     }
 
     function toggle(label, checked, onChange) {

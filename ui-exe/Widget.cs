@@ -54,6 +54,15 @@ namespace StatusWidget
         /// <summary>已滚过的行数（向上滚出视口的行数）。</summary>
         private int _scrollOffset = 0;
 
+        /// <summary>
+        /// 当前展开的工作区（**过渡字段**）。
+        ///
+        /// @impl v1-wip
+        /// @fill M4/M6 会把所有引用换成 _openWorkspaces（多开），此字段将删除。
+        /// @why 现在方法体还引用旧字段，先用它让 M0（日志修复）能独立编译验证。
+        /// </summary>
+        private string _expandedWorkspace = null;
+
         private int _hoverIndex = -1;
         private long _lastSnapshotAt = 0;
         private long _settingsMtime = 0;
@@ -196,6 +205,11 @@ namespace StatusWidget
 
             // 写 lock
             WriteLock();
+
+            // ⚠ 启动诊断（必写）：确认日志链路通、dataDir 正确
+            LogMsg("[widget] 启动 pid=" + Process.GetCurrentProcess().Id
+                + " dataDir=" + _dataDir
+                + " size=" + Width + "x" + Height);
 
             // Timer（各 1 个，从配置读间隔）
             _pollTimer = new System.Windows.Forms.Timer();
@@ -855,7 +869,11 @@ namespace StatusWidget
                     + ",\"scope\":\"" + SCOPE + "\"}";
                 File.WriteAllText(lockPath, json);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // ⚠ 失败写进日志（会走 Log 的 TEMP 兜底）
+                Log(_dataDir, "[widget] WriteLock 失败: " + ex.GetType().Name + ": " + ex.Message);
+            }
         }
 
         private static long FileMtime(string path)
@@ -873,14 +891,47 @@ namespace StatusWidget
             Log(_dataDir, message);
         }
 
+        /// <summary>
+        /// 写日志。
+        ///
+        /// ⚠ 三级兜底：
+        ///   ① 数据目录 widget.log
+        ///   ② %TEMP%\dsh-status-widget-fallback.log
+        ///   ③ exe 同目录 widget.log（最后手段）
+        /// </summary>
         private static void Log(string dataDir, string message)
         {
+            string line = DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine;
+            string err1 = null, err2 = null;
+
+            // ① 数据目录
             try
             {
-                string logPath = Path.Combine(dataDir, "widget.log");
-                File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine);
+                string logPath = Path.Combine(dataDir ?? "", "widget.log");
+                File.AppendAllText(logPath, line);
+                return;
             }
-            catch { }
+            catch (Exception ex) { err1 = ex.GetType().Name + ": " + ex.Message; }
+
+            // ② TEMP
+            try
+            {
+                string fallback = Path.Combine(Path.GetTempPath(), "dsh-status-widget-fallback.log");
+                File.AppendAllText(fallback,
+                    line + "  [主路径失败 dataDir=[" + (dataDir ?? "<null>") + "]] " + err1 + Environment.NewLine);
+                return;
+            }
+            catch (Exception ex) { err2 = ex.GetType().Name + ": " + ex.Message; }
+
+            // ③ exe 同目录（最后手段）
+            try
+            {
+                string exeDir = Path.GetDirectoryName(
+                    System.Reflection.Assembly.GetExecutingAssembly().Location) ?? ".";
+                File.AppendAllText(Path.Combine(exeDir, "widget.log"),
+                    line + "  [前两级都失败] " + err1 + " || " + err2 + Environment.NewLine);
+            }
+            catch { /* 彻底没辙 */ }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

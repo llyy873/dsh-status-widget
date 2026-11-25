@@ -155,6 +155,22 @@ namespace StatusWidget
         /// <summary>启动时间（算运行时长 + warmup）</summary>
         private long _startedAtMs;
 
+        // ── 全屏场景（settings.fullscreen / spec §13）──
+        /// <summary>模式检测定时器</summary>
+        private System.Windows.Forms.Timer _powerTimer;
+
+        /// <summary>当前生效的模式（normal/video/game/suspended/dnd）</summary>
+        private string _powerMode = PowerMode.Normal;
+
+        /// <summary>待确认的新模式（去抖用）</summary>
+        private string _pendingMode = null;
+
+        /// <summary>待确认模式从什么时候开始</summary>
+        private long _pendingSinceMs = 0;
+
+        /// <summary>game 模式隐藏前的可见状态（恢复时还原）</summary>
+        private bool _hiddenByGameMode = false;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -327,6 +343,12 @@ namespace StatusWidget
             _memTimer.Tick += OnMemCheckTick;
             _memTimer.Start();
 
+            // 全屏场景检测（spec §13）
+            _powerTimer = new System.Windows.Forms.Timer();
+            _powerTimer.Interval = Math.Max(500, _appearance.FullscreenCheckMs);
+            _powerTimer.Tick += OnPowerModeTick;
+            _powerTimer.Start();
+
             // ⚠ 休眠/唤醒监听（验收 75：唤醒不能误判宿主已死而自杀）
             try
             {
@@ -475,6 +497,117 @@ namespace StatusWidget
                 File.AppendAllText(leakPath, line);
             }
             catch { /* 写日志失败不能影响退出 */ }
+        }
+
+        // ══ 全屏场景（spec §13）══════════════════════════════════
+
+        /// <summary>
+        /// 模式检测 tick（checkMs）→ 2 秒去抖 → 应用模式。
+        /// </summary>
+        private void OnPowerModeTick(object sender, EventArgs e)
+        {
+            try
+            {
+                Rectangle screen = Screen.FromPoint(Location).Bounds;
+                PowerMode.Probe probe = PowerMode.Detect(_appearance.FullscreenEnabled, screen);
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string detected = probe.Mode;
+
+                // 去抖：连续 debounceMs 都是同一模式才切换
+                if (detected == _powerMode)
+                {
+                    _pendingMode = null;
+                    return;
+                }
+
+                if (detected != _pendingMode)
+                {
+                    _pendingMode = detected;
+                    _pendingSinceMs = now;
+                    return;
+                }
+
+                if (now - _pendingSinceMs < _appearance.FullscreenDebounceMs) return;
+
+                // 确认切换
+                _pendingMode = null;
+                string from = _powerMode;
+                _powerMode = detected;
+                ApplyPowerMode(detected);
+
+                LogMsg("[power] 模式 " + from + " → " + detected + "（" + probe.Reason + "）");
+            }
+            catch (Exception ex)
+            {
+                LogMsg("[power] 检测异常：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 应用某个模式的行为（spec §13 表）。
+        ///
+        ///   normal   : 正常显示 + 正常声音
+        ///   video    : **显示**胶囊 + **静音**（用户眼睛在屏幕上）
+        ///   game     : **隐藏**胶囊 + **响**（音量降低）（用户眼睛在游戏里）
+        ///   suspended: 不重绘 + 静音
+        ///   dnd      : 正常显示 + 静音
+        /// </summary>
+        private void ApplyPowerMode(string mode)
+        {
+            bool silent = false;
+            bool hideWindow = false;
+            double volumeScale = 1.0;
+            int pollMs = _appearance.PollMs;
+
+            switch (mode)
+            {
+                case PowerMode.Video:
+                    silent = true;                 // 静音
+                    pollMs = Math.Max(_appearance.PollMs, 1000);
+                    break;
+
+                case PowerMode.Game:
+                    hideWindow = true;             // 不弹胶囊
+                    volumeScale = Math.Max(0, Math.Min(1, _appearance.GameVolumeScale));
+                    pollMs = Math.Max(_appearance.PollMs, 2000);
+                    break;
+
+                case PowerMode.Suspended:
+                    silent = true;
+                    pollMs = Math.Max(_appearance.PollMs, 2000);
+                    break;
+
+                case PowerMode.Dnd:
+                    silent = true;
+                    pollMs = Math.Max(_appearance.PollMs, 1000);
+                    break;
+
+                default:   // normal
+                    break;
+            }
+
+            Audio.Silent = silent;
+            Audio.VolumeScale = volumeScale;
+
+            // 轮询频率随之调整（性能机制）
+            try { _pollTimer.Interval = Math.Max(200, pollMs); } catch { }
+
+            // 窗口显示/隐藏
+            try
+            {
+                if (hideWindow && Visible)
+                {
+                    _hiddenByGameMode = true;
+                    Hide();
+                }
+                else if (!hideWindow && _hiddenByGameMode)
+                {
+                    _hiddenByGameMode = false;
+                    Show();
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -1930,6 +2063,9 @@ namespace StatusWidget
                 // 内存看门狗定时器
                 if (_memTimer != null) _memTimer.Stop();
                 if (_memTimer != null) _memTimer.Dispose();
+                // 全屏模式检测定时器
+                if (_powerTimer != null) _powerTimer.Stop();
+                if (_powerTimer != null) _powerTimer.Dispose();
                 // 取消电源事件订阅（防泄漏）
                 try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }

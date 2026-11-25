@@ -156,6 +156,12 @@ namespace StatusWidget
         public int MemCheckMs = 60000;
         public int MemWarmupMs = 120000;
 
+        // ── 全屏场景（settings.fullscreen，设置页不显示）──
+        public bool FullscreenEnabled = true;
+        public int FullscreenDebounceMs = 2000;
+        public int FullscreenCheckMs = 2000;
+        public double GameVolumeScale = 0.35;
+
         public string ColorFor(string colorKey)
         {
             switch (colorKey)
@@ -365,6 +371,16 @@ namespace StatusWidget
                     a.MemMultiplier = GetDouble(memory, "baselineMultiplier", a.MemMultiplier);
                     a.MemCheckMs = GetInt(memory, "checkMs", a.MemCheckMs);
                     a.MemWarmupMs = GetInt(memory, "warmupMs", a.MemWarmupMs);
+                }
+
+                // 全屏场景（settings.fullscreen）
+                Dictionary<string, object> fullscreen = GetDict(root, "fullscreen");
+                if (fullscreen != null)
+                {
+                    a.FullscreenEnabled = GetBool(fullscreen, "enabled", a.FullscreenEnabled);
+                    a.FullscreenDebounceMs = GetInt(fullscreen, "debounceMs", a.FullscreenDebounceMs);
+                    a.FullscreenCheckMs = GetInt(fullscreen, "checkMs", a.FullscreenCheckMs);
+                    a.GameVolumeScale = GetDouble(fullscreen, "gameVolumeScale", a.GameVolumeScale);
                 }
 
                 Dictionary<string, object> colors = GetDict(root, "colors");

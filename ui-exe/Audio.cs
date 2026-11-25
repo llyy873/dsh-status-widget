@@ -28,6 +28,13 @@ namespace StatusWidget
         /// <summary>是否静音（由 powermode 决定）。</summary>
         public static bool Silent = false;
 
+        /// <summary>
+        /// 音量缩放（由 powermode 决定；game 模式降到 0.35，其它 1.0）。
+        ///
+        /// ⚠ 乘在各档音量上，不改变用户配置。
+        /// </summary>
+        public static double VolumeScale = 1.0;
+
         /// <summary>声音文件所在目录（由 Widget 在启动时设）</summary>
         public static string SoundsDir = null;
 
@@ -80,6 +87,11 @@ namespace StatusWidget
 
             // 音量 0（或极小）→ 静音
             if (volume <= 0.02) return;
+
+            // game 等模式降音量（不改变用户配置）
+            double scale = Math.Max(0, Math.Min(1, VolumeScale));
+            if (scale <= 0.02) return;
+            volume *= scale;
 
             double vol = Math.Max(0.02, Math.Min(1.0, volume));
             int[] copy = beep == null ? null : (int[])beep.Clone();

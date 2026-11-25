@@ -157,3 +157,56 @@ test('SCR-5 正常滚动', () => {
   assert.equal(clampScroll(2, 1, 5), 3)
   assert.equal(clampScroll(2, -1, 5), 1)
 })
+
+// ══ 自动展开（用户需求：点状态按钮主动显示）══════════════
+
+/** 复刻 Widget.cs 的 AutoExpandMatchedWorkspaces */
+function autoExpandMatched(workspaces, filterSet) {
+  // 无筛选 → 不动（返回 null 表示"保持现状"）
+  if (!filterSet || filterSet.size === 0) return null
+
+  const open = []
+  for (const ws of workspaces) {
+    for (const s of ws.sessions) {
+      if (filterSet.has(s.state ?? 'idle')) { open.push(ws.name); break }
+    }
+  }
+  return open
+}
+
+const WS_FIXTURE = [
+  { name: '插件制作', sessions: [{ state: 'running' }, { state: 'running' }] },
+  { name: 'cs饰品', sessions: [{ state: 'done' }, { state: 'idle' }] },
+  { name: 'default-workspace', sessions: [{ state: 'idle' }] },
+]
+
+test('AUTO-1 点「完成」→ 只展开含完成的 cs饰品', () => {
+  const open = autoExpandMatched(WS_FIXTURE, new Set(['done']))
+  assert.deepEqual(open, ['cs饰品'])
+})
+
+test('AUTO-2 点「进行中」→ 只展开含进行中的 插件制作', () => {
+  const open = autoExpandMatched(WS_FIXTURE, new Set(['running']))
+  assert.deepEqual(open, ['插件制作'])
+})
+
+test('AUTO-3 多选「进行中+完成」→ 展开两者', () => {
+  const open = autoExpandMatched(WS_FIXTURE, new Set(['running', 'done']))
+  assert.deepEqual(open, ['插件制作', 'cs饰品'])
+})
+
+test('AUTO-4 筛选无匹配（如 blocked）→ 展开集合为空', () => {
+  const open = autoExpandMatched(WS_FIXTURE, new Set(['blocked']))
+  assert.deepEqual(open, [])
+})
+
+test('AUTO-5 取消筛选（空集合）→ 返回 null（保持现状不动）', () => {
+  const open = autoExpandMatched(WS_FIXTURE, new Set())
+  assert.equal(open, null, '空筛选时不应改变展开状态')
+})
+
+test('AUTO-6 一个工作区有多个会话，只算一次', () => {
+  const ws = [{ name: 'A', sessions: [{ state: 'done' }, { state: 'done' }, { state: 'done' }] }]
+  const open = autoExpandMatched(ws, new Set(['done']))
+  assert.deepEqual(open, ['A'], '不重复添加同一工作区')
+})

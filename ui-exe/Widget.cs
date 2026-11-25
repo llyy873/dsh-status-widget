@@ -682,13 +682,19 @@ namespace StatusWidget
                 // 多选切换：已选则移除，未选则加入；空集合 = 全部
                 if (_stateFilter.Contains(hit.stateKey)) _stateFilter.Remove(hit.stateKey);
                 else _stateFilter.Add(hit.stateKey);
+
+                // ⚠ 用户需求：点状态按钮时「主动显示」——自动展开所有含匹配会话的工作区。
+                //   取消筛选（空集合=全部）时保留当前展开状态，不自动展开。
+                AutoExpandMatchedWorkspaces();
+
                 _hoverIndex = -1;
                 _scrollOffset = 0;
                 ResizeForCurrentLevel();
                 Render.ResetFingerprint();
                 Invalidate();
                 Update();
-                LogMsg("[widget] 状态筛选: [" + string.Join(",", new System.Collections.Generic.List<string>(_stateFilter).ToArray()) + "]");
+                LogMsg("[widget] 状态筛选: [" + string.Join(",", new System.Collections.Generic.List<string>(_stateFilter).ToArray())
+                    + "] 自动展开工作区: [" + string.Join(",", _openWorkspaces.ToArray()) + "]");
             }
             else if (hit.kind == "workspace")
             {
@@ -908,6 +914,36 @@ namespace StatusWidget
             //   （之前的「否则完成>0 筛完成」已删除）
             if (_snapshot != null && _snapshot.Blocked > 0) _stateFilter.Add("blocked");
             // 否则空集合 = 显示全部
+        }
+
+        /// <summary>
+        /// 自动展开所有「含符合当前筛选会话」的工作区（用户需求：点状态主动显示）。
+        ///
+        /// ⚠ 只在有筛选时生效；取消筛选（空集合=全部）时保留当前展开状态不动。
+        /// ⚠ 会整体重算 _openWorkspaces（不是追加），避免残留空工作区。
+        /// </summary>
+        private void AutoExpandMatchedWorkspaces()
+        {
+            // 无筛选 → 不动（用户确认：取消筛选保留现状）
+            if (_stateFilter.Count == 0) return;
+
+            _openWorkspaces.Clear();
+
+            System.Collections.Generic.List<string> order;
+            System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets;
+            BuildBuckets(out order, out buckets);
+
+            foreach (string ws in order)
+            {
+                foreach (SessionView s in buckets[ws])
+                {
+                    if (MatchesFilter(s))
+                    {
+                        _openWorkspaces.Add(ws);
+                        break;   // 该工作区有一个匹配就展开它
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -1134,9 +1170,6 @@ namespace StatusWidget
                 CommandWriter.Write(cmdPath, sessionId);
                 LogMsg("[widget] 跳转 pid 激活=" + activated + " session=" + sessionId);
 
-                // ③ 启动 ack 重试：5 秒内 command.json 还在（没被 ack）就重写，最多 3 次
-                StartAckRetry(cmdPath, sessionId, 1);
-
                 Collapse();
             }
             catch (Exception ex)
@@ -1145,47 +1178,6 @@ namespace StatusWidget
             }
         }
 
-        /// <summary>
-        /// ack 重试：写命令后若 5 秒内没被消费（command.json 仍在且 seq 未变），重写一次。
-        ///
-        /// ⚠ 只在展开态收起后后台跑，不阻塞 UI。
-        /// ⚠ CommandWriter 每次写会递增 seq；如果被 ack，宿主会删/更新 command.json。
-        ///
-        /// @param cmdPath command.json 路径
-        /// @param sessionId 会话 id
-        /// @param attempt 当前第几次（从 1 开始）
-        /// </summary>
-        private void StartAckRetry(string cmdPath, string sessionId, int attempt)
-        {
-            if (attempt > 3) return;
-
-            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-            t.Interval = 5000;
-            t.Tick += (s2, e2) =>
-            {
-                t.Stop();
-                t.Dispose();
-                try
-                {
-                    // command.json 还在 → 说明没被消费 → 重写
-                    if (File.Exists(cmdPath))
-                    {
-                        CommandWriter.Write(cmdPath, sessionId);
-                        LogMsg("[widget] ack 重试 第" + attempt + "次");
-                        StartAckRetry(cmdPath, sessionId, attempt + 1);
-                    }
-                    else
-                    {
-                        LogMsg("[widget] ack 已消费（第" + attempt + "次检查）");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogMsg("[widget] ack 重试失败：" + ex.Message);
-                }
-            };
-            t.Start();
-        }
 
         // ══ 位置 ══════════════════════════════════════════════
 

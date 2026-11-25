@@ -113,6 +113,20 @@ window.__ModuleLoader__.load({
       //   修法：一律用浏览器全局 console，不碰 ctx 上的未声明属性。
       const console = globalThis.console
 
+      // ⚠ 诊断上报：写回宿主 boot.log（排查「前台点会话不跳」用）
+      const report = (stage, detail) => {
+        try {
+          fetch('/dsh-status-widget/diag', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ stage, detail, at: Date.now() }),
+            keepalive: true,
+          }).catch(() => {})
+        } catch { /* ignore */ }
+      }
+      report('apply-start', {})
+
       // ⚠ 启动日志：确认 client 半边真的被加载了
       //   （如果控制台看不到这行，说明 client.js 根本没加载，问题在 DSH 扫描层）
       console.info('[status-widget] client 半边已加载，开始 apply')
@@ -145,6 +159,8 @@ window.__ModuleLoader__.load({
           const cmd = await res.json()
           if (!cmd || !cmd.sessionId) return
 
+          report('poll-got-cmd', { seq: cmd.seq, sid: String(cmd.sessionId).slice(-8) })
+
           // 切会话
           // ⚠ 不能用 `ctx.uiWorkspace`：它不在 inject 里，Cordis 会抛
           //   `cannot get property "uiWorkspace" without inject`
@@ -153,11 +169,14 @@ window.__ModuleLoader__.load({
             const uiWorkspace = ctx.get?.('uiWorkspace')
             if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
               uiWorkspace.openSession(cmd.sessionId)
+              report('openSession-ok', { sid: String(cmd.sessionId).slice(-8) })
               console.info('[status-widget] 已跳转到', cmd.sessionId)
             } else {
+              report('uiWorkspace-missing', { has: !!uiWorkspace })
               console.warn('[status-widget] uiWorkspace 不可用，只唤窗口不切会话')
             }
           } catch (error) {
+            report('openSession-throw', { msg: String(error?.message ?? error) })
             console.warn('[status-widget] openSession 失败:', error)
           }
 
@@ -169,7 +188,9 @@ window.__ModuleLoader__.load({
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ seq: cmd.seq }),
             })
+            report('ack-ok', { seq: cmd.seq })
           } catch (error) {
+            report('ack-fail', { msg: String(error?.message ?? error) })
             console.warn('[status-widget] ack 失败:', error)
           }
         } catch {

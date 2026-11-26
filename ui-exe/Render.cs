@@ -748,9 +748,16 @@ namespace StatusWidget
             // ⚠ 圆点/箭头要圆润：确保抗锯齿（调用方可能没设）
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            const int rowHeight = 28;
-            const int padding = 8;
-            const int sessionIndent = 18;   // 会话行相对工作区行缩进
+            // ⚠ 行高必须和 Widget.RowHeight 用**同一公式**（fontSize × 2.4）：
+            //   否则绘制和命中测试错位 → 点不准（历史上踩过）。
+            int fs = a != null ? a.FontSize : 12;
+            if (fs < 8) fs = 8;
+            if (fs > 22) fs = 22;
+            int rowHeight = (int)Math.Round(fs * 2.4);
+            // 行内边距也随字号微调（字号大时留白多一点，避免拥挤）
+            int padding = Math.Max(8, (int)Math.Round(fs * 0.7));
+            // 会话行缩进（随字号同比）
+            int sessionIndent = Math.Max(18, (int)Math.Round(fs * 1.5));
 
             // 收集工作区 → 会话列表（保持首次出现顺序 = 左侧栏顺序）
             var order = new List<string>();
@@ -874,10 +881,10 @@ namespace StatusWidget
                         }
 
                         // 收藏星标（金色 ★）：画在**状态点左边**
-                        // ⚠ 用户多次反馈「星标被遮住」：根因是绘制矩形太窄（15px），
-                        //   而放大后的星形字形实际更宽，DrawString 会裁掉超出部分。
-                        //   改成：用 MeasureString 实测宽度，矩形给足（不裁）。
-                        const int StarSlotW = 19;   // 星标槽位（留足间距，不和状态点贴太近）
+                        // ⚠ 用户多次反馈「星标被遮住」：根因是绘制矩形太窄，而放大后的
+                        //   星形字形实际更宽，DrawString 会裁掉超出部分。
+                        //   所以：槽位随字号缩放 + 用 MeasureString 实测宽度给足矩形。
+                        int starSlotW = Math.Max(19, (int)Math.Round(fs * 1.6));
                         if (s.Pinned)
                         {
                             using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
@@ -886,15 +893,17 @@ namespace StatusWidget
                             {
                                 // ⚠ 宽度按实测给足（防裁切），但**高度固定为行高**（不撑高行）
                                 SizeF starSz = g.MeasureString("★", starFont);
-                                float sw = Math.Max(StarSlotW, starSz.Width + 2);
+                                float sw = Math.Max(starSlotW, starSz.Width + 2);
                                 g.DrawString("★", starFont, starBrush,
                                     new RectangleF(rowRect.X - 3, rowRect.Y, sw, rowRect.Height), sf);
                             }
                         }
 
                         // 状态点（固定列，保证对齐）
-                        int dot = Math.Max(5, Math.Min(11, a.DotSize - 1));
-                        int dotX = rowRect.X + 4 + StarSlotW;
+                        // ⚠ 会话行状态点比状态栏的小一号（视觉层级），但上限从 11 提到 14，
+                        //   否则字号放大后圆点显得太小、和文字不协调。
+                        int dot = Math.Max(6, Math.Min(14, a.DotSize - 1));
+                        int dotX = rowRect.X + 4 + starSlotW;
                         int dotY = rowRect.Y + (rowRect.Height - dot) / 2;
                         using (var brush = new SolidBrush(theme.ColorFor(s.State)))
                         {
@@ -904,7 +913,21 @@ namespace StatusWidget
                         // 标题
                         string title = string.IsNullOrWhiteSpace(s.Title) ? "未命名会话" : s.Title;
                         int stextX = dotX + dot + 7;
-                        int stextW = rowRect.Width - (stextX - rowRect.X) - 62;
+
+                        // ⚠ 右侧时长区宽度**按实测计算**（原来硬编码 62/58/54，
+                        //   字号放大后时长文字会溢出或标题被截断）。
+                        string duration = FormatDuration(s, snap.At);
+                        int durW = 0;
+                        if (!string.IsNullOrEmpty(duration))
+                        {
+                            using (var mf = new Font(theme.TimerFont.FontFamily, theme.TimerFont.Size, FontStyle.Regular))
+                            {
+                                durW = (int)Math.Ceiling(g.MeasureString(duration, mf).Width) + 6;
+                            }
+                        }
+                        int durReserve = Math.Max(58, durW);   // 右侧预留宽度
+
+                        int stextW = rowRect.Width - (stextX - rowRect.X) - durReserve - 6;
                         if (stextW > 20)
                         {
                             using (var brush = new SolidBrush(theme.PrimaryTextColor))
@@ -920,8 +943,7 @@ namespace StatusWidget
                             }
                         }
 
-                        // 时长
-                        string duration = FormatDuration(s, snap.At);
+                        // 时长（右对齐，宽度用上面算出的 durReserve）
                         if (!string.IsNullOrEmpty(duration))
                         {
                             using (var brush = new SolidBrush(theme.SecondaryTextColor))
@@ -932,10 +954,9 @@ namespace StatusWidget
                             })
                             {
                                 g.DrawString(duration, theme.TimerFont, brush,
-                                    new Rectangle(rowRect.Right - 58, rowRect.Y, 54, rowRect.Height), format);
+                                    new Rectangle(rowRect.Right - durReserve, rowRect.Y, durReserve, rowRect.Height), format);
                             }
                         }
-
                         y += rowHeight;
                         drawnRows += 1;
                     }

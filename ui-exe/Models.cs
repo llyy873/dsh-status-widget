@@ -100,7 +100,7 @@ namespace StatusWidget
         public int ExpandedMaxRows = 5;
         /// <summary>展开/收起尺寸动画时长（毫秒，0=瞬间）</summary>
         public int ExpandAnimMs = 200;
-        public int FontSize = 12;
+        public int FontSize = 15;
         public int CornerRadius = 16;
         public int DotSize = 6;
         public string Backdrop = "acrylic";

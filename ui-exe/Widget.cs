@@ -1573,8 +1573,23 @@ namespace StatusWidget
         /// <summary>状态段起点（箭头右边 + 10，和 Render 的 contentLeft 一致）。</summary>
         private int HeaderContentLeft() { return ArrowBtnRight() + 10; }
 
-        /// <summary>每行高度。</summary>
-        private const int RowHeight = 28;
+        /// <summary>
+        /// 每行高度（**随字号自适应**）。
+        ///
+        /// ⚠ 不能写死常量：用户调大字号后行高不变，文字会挤在一起、点击区也会错位。
+        ///   比例 2.4 是实测最优（fontSize=12 → 29px，15 → 36px，18 → 43px）。
+        /// ⚠ 这是**物理像素**：Render.cs 和命中测试都用它，改一处两边同步。
+        /// </summary>
+        private int RowHeight
+        {
+            get
+            {
+                int fs = _appearance != null ? _appearance.FontSize : 12;
+                if (fs < 8) fs = 8;
+                if (fs > 22) fs = 22;
+                return (int)Math.Round(fs * 2.4);
+            }
+        }
 
         /// <summary>行内边距。</summary>
         private const int RowPadding = 8;

@@ -73,12 +73,18 @@ namespace StatusWidget
             DotBrush = new SolidBrush(_colors["idle"]);
 
             // 字体（三种字重复用）
+            //
+            // ⚠ 层级关系（用户反馈"工作区和会话的字太小"）：
+            //   GroupFont（工作区）= size，Bold  —— 原来是 size-2，太小
+            //   TitleFont（会话）  = size      —— 原来是 size-1，偏小
+            //   TextFont/TimerFont = size      —— 状态栏，基准
+            //   层级靠**粗细和颜色**区分，不靠字号缩小（缩字号会让内容显得很弱）。
             string family = ResolveFontFamily(_appearance.FontFamily);
             int size = Math.Max(8, Math.Min(22, _appearance.FontSize));
             TextFont = new Font(family, size, FontStyle.Regular, GraphicsUnit.Pixel);
             TimerFont = new Font(family, size, FontStyle.Regular, GraphicsUnit.Pixel);
-            TitleFont = new Font(family, Math.Max(8, size - 1), FontStyle.Regular, GraphicsUnit.Pixel);
-            GroupFont = new Font(family, Math.Max(8, size - 2), FontStyle.Bold, GraphicsUnit.Pixel);
+            TitleFont = new Font(family, size, FontStyle.Regular, GraphicsUnit.Pixel);
+            GroupFont = new Font(family, size, FontStyle.Bold, GraphicsUnit.Pixel);
 
             // 文字色（深色用浅色字）
             PrimaryTextColor = isDark ? Color.FromArgb(232, 232, 234) : Color.FromArgb(40, 40, 40);

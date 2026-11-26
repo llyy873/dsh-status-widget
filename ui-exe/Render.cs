@@ -58,9 +58,12 @@ namespace StatusWidget
         public static int DrawStatusSegments(Graphics g, int x, Rectangle bounds, Theme theme, Appearance a,
             List<StatusSegment> segments, int limitRight)
         {
+            // ⚠ 圆点/箭头要圆润：确保抗锯齿（调用方可能没设）
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
             if (segments == null || segments.Count == 0) return x;
 
-            int dot = Math.Max(4, Math.Min(12, a.DotSize));
+            int dot = Math.Max(5, Math.Min(16, a.DotSize + 2));
             int centerY = bounds.Y + bounds.Height / 2;
 
             // ⚠ 用户规则：**多个状态同时存在时，收起态只显示「状态点 + 数量」，不显示时间**；
@@ -144,7 +147,7 @@ namespace StatusWidget
         {
             if (segments == null || segments.Count == 0) return 0;
 
-            int dot = Math.Max(4, Math.Min(12, a.DotSize));
+            int dot = Math.Max(5, Math.Min(16, a.DotSize + 2));
             int total = 0;
             // ⚠ 和 DrawStatusSegments 保持同一规则：
             //   多状态 → 只算「状态点 + 数字」，不算时间；单状态 → 标签 + 时间
@@ -223,7 +226,7 @@ namespace StatusWidget
             }
 
             // ── 旧单段兜底 ──
-            int dot = Math.Max(4, Math.Min(12, a.DotSize));
+            int dot = Math.Max(5, Math.Min(16, a.DotSize + 2));
             int dotX = textLeft;
             int dotY = bounds.Y + (bounds.Height - dot) / 2;
             using (var dotBrush = new SolidBrush(stateColor))
@@ -479,6 +482,9 @@ namespace StatusWidget
         private static void DrawStatusHeader(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
             HashSet<string> stateFilter, bool allExpanded, Color logoColor = default(Color))
         {
+            // ⚠ 圆点/箭头要圆润：确保抗锯齿（调用方可能没设）
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
             int centerY = bounds.Y + bounds.Height / 2;
 
             // ── 最左侧 DSH 鲸鱼图案（展开态也画，用户要求 E1）──
@@ -527,7 +533,7 @@ namespace StatusWidget
                 ? new CollapsedText { Text = "空闲", ColorKey = "idle" }
                 : snap.Collapsed;
 
-            int dot = Math.Max(4, Math.Min(12, a.DotSize));
+            int dot = Math.Max(5, Math.Min(16, a.DotSize + 2));
 
             // 旧单段兜底
             if (collapsed.Segments == null || collapsed.Segments.Count == 0)
@@ -671,6 +677,9 @@ namespace StatusWidget
             int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter,
             HashSet<string> recentlyDoneIds = null, bool flashOn = false)
         {
+            // ⚠ 圆点/箭头要圆润：确保抗锯齿（调用方可能没设）
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
             const int rowHeight = 28;
             const int padding = 8;
             const int sessionIndent = 18;   // 会话行相对工作区行缩进
@@ -811,7 +820,7 @@ namespace StatusWidget
                         }
 
                         // 状态点（固定列，保证对齐）
-                        int dot = Math.Max(4, Math.Min(9, a.DotSize - 3));
+                        int dot = Math.Max(5, Math.Min(11, a.DotSize - 1));
                         int dotX = rowRect.X + 4 + StarSlotW;
                         int dotY = rowRect.Y + (rowRect.Height - dot) / 2;
                         using (var brush = new SolidBrush(theme.ColorFor(s.State)))

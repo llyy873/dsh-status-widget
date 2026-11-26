@@ -15,9 +15,32 @@
 
 `error` 不算卡住：轮次已经结束，没在等任何东西。
 
-## 数据从哪来
+## 🔗 可选依赖插件
 
-宿主订阅事件、自己缓存快照，前端只读快照（**不轮询 `agent/status`**，平台明确不让）：
+**「收藏星标」（会话行前的金色 ★）需要同时安装第三方插件：**
+
+```
+@michengai/dsh-archive-manager
+```
+
+原因：DSH 核心**没有**「收藏会话」功能，☆ 星标是该插件的功能。它把收藏存在
+`~/.dsh/storages/archive_manager_favorites.json`（storage domain `archive_manager_favorites`），
+本插件读这个文件来画 ★。
+
+| 情况 | 表现 |
+| --- | --- |
+| 已安装 archive-manager | 胶囊显示金色 ★，与 DSH 侧栏收藏一致 |
+| **未安装 / 已卸载** | **只是不显示 ★，其它功能（状态/时长/跳转/音效）全部正常，不报错** |
+| 该插件改了 storage 名 | 同样只丢星标；改 `lib/dsh-adapter.js` 的 `FAVORITES_FILE` 即可 |
+
+启动自检会记录该依赖状态（`boot.log`）：
+```
+[selfcheck] optional-dep archive-manager(收藏星标): ok   ← 或 MISSING（星标不显示，其它功能正常）
+```
+
+> 注意：`workspaceRegistry.pinnedSessionIds` 是「**置顶**」，不是「收藏」，别搞混。
+
+## 数据从哪来宿主订阅事件、自己缓存快照，前端只读快照（**不轮询 `agent/status`**，平台明确不让）：
 
 - `agent/status` → 进行中 / 空闲
 - `agent/error` → 提前记「未完成·报错」，最终以 `turn/end` 的 kind 为准

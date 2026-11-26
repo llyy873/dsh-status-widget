@@ -41,6 +41,13 @@
                 "client":  {
                                "platform":  "web"
                            },
-                "testedVersion":  "0.2.2-rc.5"
+                "testedVersion":  "0.2.2-rc.5",
+                "optionalPeerPlugins":  [
+                                            {
+                                                "missingBehavior":  "只丢星标，其它功能正常",
+                                                "name":  "@michengai/dsh-archive-manager",
+                                                "feature":  "会话收藏星标（金色 ★）"
+                                            }
+                                        ]
             }
 }

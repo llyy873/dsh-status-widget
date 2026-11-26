@@ -110,6 +110,137 @@ namespace StatusWidget
             thread.Start();
         }
 
+        // ════════════════════════════════════════════════════════════════
+        //  MP3/WMA 播放（WPF MediaPlayer · 懒加载）
+        //
+        //  ⚠ 为什么用 WPF：本机没有独立 MP3 解码器（MCI rc=266 / WMP 卡 Transitioning
+        //    / Media Foundation 转码 FailureReason=Unknown），但 WPF 的 MediaPlayer
+        //    走 Media Foundation 的完整管线，实测能解码 mp3 且支持音量。
+        //  ⚠ 代价：首次使用会加载 PresentationCore，进程内存 +17MB 且不释放。
+        //    所以**懒加载**：只有真的播 mp3/wma 时才初始化，播 wav 完全不碰。
+        //  ⚠ 线程要求：MediaPlayer 必须在 STA 线程 + 有 Dispatcher 消息泵，
+        //    所以单独起一个常驻 STA 线程跑 Dispatcher。
+        // ════════════════════════════════════════════════════════════════
+
+        /// <summary>WPF 播放线程的 Dispatcher（懒创建，全局复用）。</summary>
+        private static System.Windows.Threading.Dispatcher _wpfDispatcher = null;
+        private static readonly object _wpfLock = new object();
+
+        /// <summary>
+        /// 确保 WPF 播放线程已启动，返回其 Dispatcher（失败返回 null）。
+        ///
+        /// ⚠ 只创建一次；线程是后台线程，进程退出自动结束。
+        /// </summary>
+        private static System.Windows.Threading.Dispatcher EnsureWpfThread()
+        {
+            lock (_wpfLock)
+            {
+                if (_wpfDispatcher != null) return _wpfDispatcher;
+                var ready = new ManualResetEventSlim(false);
+                var t = new Thread(() =>
+                {
+                    try
+                    {
+                        _wpfDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                        ready.Set();
+                        System.Windows.Threading.Dispatcher.Run();
+                    }
+                    catch (Exception ex)
+                    {
+                        Diag("WPF 线程异常: " + ex.Message);
+                        ready.Set();
+                    }
+                });
+                t.IsBackground = true;
+                t.SetApartmentState(ApartmentState.STA);
+                t.Name = "dsh-audio-wpf";
+                t.Start();
+                ready.Wait(3000);
+                return _wpfDispatcher;
+            }
+        }
+
+        /// <summary>
+        /// 用 WPF MediaPlayer 播放 mp3/wma/m4a（支持音量）。
+        ///
+        /// ⚠ 阻塞直到播放结束（和 SoundPlayer.PlaySync 语义一致），
+        ///   但内部是在 WPF 线程上异步执行，调用方线程只等完成信号。
+        /// </summary>
+        private static bool PlayWithWpf(string fullPath, double volume)
+        {
+            try
+            {
+                System.Windows.Threading.Dispatcher d = EnsureWpfThread();
+                if (d == null) { Diag("WPF 线程启动失败"); return false; }
+
+                var finished = new ManualResetEventSlim(false);
+                bool ok = false;
+
+                d.BeginInvoke(new Action(() =>
+                {
+                    System.Windows.Media.MediaPlayer player = null;
+                    try
+                    {
+                        player = new System.Windows.Media.MediaPlayer();
+                        player.Volume = Math.Max(0.0, Math.Min(1.0, volume));
+
+                        bool opened = false;
+                        bool failed = false;
+
+                        player.MediaOpened += (s2, e2) =>
+                        {
+                            opened = true;
+                            try { player.Play(); } catch { failed = true; }
+                        };
+                        player.MediaFailed += (s2, e2) =>
+                        {
+                            failed = true;
+                            Diag("WPF MediaFailed: " + (e2.ErrorException != null ? e2.ErrorException.Message : "?"));
+                        };
+                        player.MediaEnded += (s2, e2) => { finished.Set(); };
+
+                        player.Open(new Uri(fullPath));
+
+                        // 等打开（最多 3 秒）
+                        int waited = 0;
+                        while (!opened && !failed && waited < 3000)
+                        {
+                            Thread.Sleep(50);
+                            waited += 50;
+                            // 让 Dispatcher 处理事件（BeginInvoke 里不能阻塞死，用 DoEvents 式让出）
+                            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                                System.Windows.Threading.DispatcherPriority.Background, new Action(() => { }));
+                        }
+
+                        if (!opened || failed) { ok = false; finished.Set(); return; }
+
+                        ok = true;
+                        // 等播放结束（最多 15 秒）
+                        finished.Wait(15000);
+                    }
+                    catch (Exception ex)
+                    {
+                        Diag("WPF 播放异常: " + ex.Message);
+                        ok = false;
+                    }
+                    finally
+                    {
+                        try { if (player != null) { player.Close(); } } catch { }
+                        finished.Set();
+                    }
+                }));
+
+                finished.Wait(20000);
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                Diag("WPF 调用异常: " + ex.Message);
+                return false;
+            }
+        }
+
+
         /// <summary>
         /// 播放导入的音频文件。
         ///
@@ -164,8 +295,16 @@ namespace StatusWidget
                     return true;
                 }
 
-                // mp3 / wma：本机无解码器，明确失败（调用方退回 beep）
-                Diag("跳过 " + ext + "（本机无该格式解码器，只支持 wav）: " + fileName);
+                // mp3 / wma / m4a 等 → WPF MediaPlayer（走 Media Foundation，支持音量）
+                // ⚠ 懒加载：第一次播这些格式才会加载 WPF（+17MB），播 wav 不碰。
+                if (ext == ".mp3" || ext == ".wma" || ext == ".m4a" || ext == ".aac" || ext == ".flac")
+                {
+                    bool ok = PlayWithWpf(full, volume);
+                    Diag((ok ? "wpf 播放完成" : "wpf 播放失败") + "（音量 " + Math.Round(volume * 100) + "%）: " + fileName);
+                    return ok;
+                }
+
+                Diag("不支持的格式: " + ext + ": " + fileName);
                 return false;
             }
             catch (Exception ex)

@@ -135,7 +135,7 @@ test('LK-7 写失败不抛（日志不能影响主流程）', async () => {
 
 // ══ audio（validate 完整，save/remove 抛 NotImplemented）══
 
-test('AU-1 validate 只接受 wav（本机无 mp3 解码器）', () => {
+test('AU-1 validate 接受 wav/mp3/wma/m4a', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
   for (const ext of AUDIO_EXTS) {

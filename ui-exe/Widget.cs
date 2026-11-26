@@ -202,6 +202,14 @@ namespace StatusWidget
         /// </summary>
         private int _peekOverride = 0;
 
+        /// <summary>
+        /// 收起态图案是否翻到右边（贴左边缘时为 true）。
+        ///
+        /// ⚠ 用户要求：贴左边缘就翻转，这样左边缘隐藏（露右侧）时能露出图案。
+        ///   展开态不用这个标志（展开态图案始终在左）。
+        /// </summary>
+        private bool _logoOnRight = false;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -322,7 +330,7 @@ namespace StatusWidget
             _theme = new Theme(_appearance, Theme.IsSystemDark());
 
             // 窗口尺寸（收起态）
-            Size = new Size(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight);
+            Size = new Size(Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize, _appearance.CollapsedHeight);
 
             // 位置（记忆 or 默认右上角）
             RestorePosition();
@@ -713,7 +721,11 @@ namespace StatusWidget
         /// <summary>当前生效的露出像素。</summary>
         private int EffectivePeekPx()
         {
-            return _peekOverride > 0 ? _peekOverride : _appearance.EdgePeekPx;
+            int configured = _peekOverride > 0 ? _peekOverride : _appearance.EdgePeekPx;
+            // ⚠ 用户要求「贴边露出半个图案」：图案边长 = 胶囊高度，
+            //   peek 至少要覆盖半个图案（高度/2），否则只露一条边看不到图案。
+            int halfLogo = Math.Max(1, Height / 2);
+            return Math.Max(configured, halfLogo);
         }
 
         /// <summary>
@@ -1142,7 +1154,7 @@ namespace StatusWidget
             }
             else
             {
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount());
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoOnRight);
             }
         }
 
@@ -1241,6 +1253,12 @@ namespace StatusWidget
 
         /// <summary>展开态顶部状态行高度（和 Render.StatusHeaderHeight 一致）。</summary>
         private const int ExpandedHeaderHeight = 32;
+
+        /// <summary>展开态最左图案边长（= header 高度）</summary>
+        private const int HeaderLogoSize = 32;
+
+        /// <summary>展开态状态段的起点（图案 32 + 按钮 22 + 间隙）</summary>
+        private const int HeaderContentLeft = 32 + 8 + 22 + 10;   // = 72
 
         /// <summary>每行高度。</summary>
         private const int RowHeight = 28;
@@ -1376,12 +1394,17 @@ namespace StatusWidget
             // ── 展开态 ──
             HitResult hit = HitTestRow(e.Y);
 
-            // ── 状态行：横向判定（收起按钮 / 状态筛选按钮）──
+            // ── 状态行：横向判定（图案 / 收起按钮 / 状态筛选按钮）──
             if (e.Y >= 0 && e.Y < ExpandedHeaderHeight)
             {
-                if (e.X < 34)
+                // 最左 32px 是图案区：点它没有操作（用户要求图案不参与点击）
+                if (e.X < HeaderLogoSize)
                 {
-                    // 左 34px 是收起按钮
+                    return;
+                }
+                // 图案之后到状态段起点之间是收起按钮区
+                if (e.X < HeaderContentLeft)
+                {
                     Collapse();
                     return;
                 }
@@ -1505,7 +1528,13 @@ namespace StatusWidget
                 _edgeSide = r.Side;
                 _snappedPos = r.SuggestedPosition;
                 if (Location != _snappedPos) Location = _snappedPos;
-                LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y);
+                // ⚠ 贴左边缘 → 图案翻到右边（用户要求 B1）：
+                //   这样左边缘隐藏（露右侧）时能露出图案。展开态不翻转。
+                _logoOnRight = (r.Side == Interact.EdgeSide.Left);
+                Render.ResetFingerprint();
+                Invalidate();
+                LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y
+                    + " 图案" + (_logoOnRight ? "翻转" : "正常"));
             }
             else
             {
@@ -1516,6 +1545,13 @@ namespace StatusWidget
                 _edgeSide = Interact.EdgeSide.None;
                 _edgeHidden = false;
                 _poppedOut = false;
+                // 移开边缘 → 图案回到左边
+                if (_logoOnRight)
+                {
+                    _logoOnRight = false;
+                    Render.ResetFingerprint();
+                    Invalidate();
+                }
             }
         }
 
@@ -1702,8 +1738,8 @@ namespace StatusWidget
         private string HitTestStateButton(int x, int y)
         {
             if (y < 0 || y >= ExpandedHeaderHeight) return null;
-            // 收起按钮占左侧 28px，状态按钮从 34px 开始
-            if (x < 34) return null;
+            // 最左是图案(32)，然后收起按钮，状态按钮从 HeaderContentLeft(72) 开始
+            if (x < HeaderContentLeft) return null;
 
             System.Collections.Generic.List<StatusSegment> segments = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
             if (segments == null || segments.Count == 0) return null;
@@ -1711,7 +1747,7 @@ namespace StatusWidget
             // 用和绘制一致的宽度估算：逐段累加
             // ⚠ 简化：每段约 label 宽度，用固定估算（Render 里实测更准，
             //   这里用近似值保证点击可用）
-            int cx = 34;
+            int cx = HeaderContentLeft;
             using (var g = CreateGraphics())
             {
                 int dot = Math.Max(4, Math.Min(12, _appearance.DotSize));
@@ -1957,7 +1993,7 @@ namespace StatusWidget
                 System.Collections.Generic.List<StatusSegment> segs = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
                 if (segs != null && segs.Count > 0)
                 {
-                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + 40);
+                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + HeaderContentLeft + 10);
                 }
 
                 // 各行宽度
@@ -2064,7 +2100,7 @@ namespace StatusWidget
             else
             {
                 _expandedDragged = false;
-                AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160), _appearance.CollapsedHeight, Location);
+                AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize, _appearance.CollapsedHeight, Location);
             }
 
             LogMsg("[widget] 收起 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");

@@ -151,7 +151,7 @@ namespace StatusWidget
         /// 画收起态胶囊。
         /// </summary>
         public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int badgeCount = 0)
+            int badgeCount = 0, bool logoOnRight = false)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -169,21 +169,33 @@ namespace StatusWidget
                 g.DrawPath(theme.BorderPen, path);
             }
 
-            // ⚠ 徽标占了右侧空间，状态段要少画一点
+            // ── 左侧（或翻转后右侧）DSH 鲸鱼图案 ──
+            // ⚠ 图案边长 = 胶囊高度（占满整个高度，用户要求 A1 32×32 在默认高度下）
+            int logoSize = Math.Min(bounds.Height, 64);
+            Rectangle logoRect = logoOnRight
+                ? new Rectangle(bounds.Right - logoSize, bounds.Y, logoSize, bounds.Height)
+                : new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
+            DrawLogo(g, logoRect, theme);
+
+            // 状态文字区（避开图案）
+            int textLeft = logoOnRight ? bounds.X + 10 : bounds.X + logoSize + 4;
+            int textRight = logoOnRight ? bounds.Right - logoSize - 4 : bounds.Right - 6;
+
+            // ⚠ 徽标占了右侧空间，状态段要少画一点（翻转时徽标要和图案错开）
             int badgeW = badgeCount > 0 ? MeasureBadge(g, theme, badgeCount) + 4 : 0;
+            if (!logoOnRight) textRight -= badgeW;
 
             // ⚠ 多状态并行显示：有 segments 就用它，否则退回旧单段文本
             if (collapsed.Segments != null && collapsed.Segments.Count > 0)
             {
-                DrawStatusSegments(g, bounds.X + 10, bounds, theme, a, collapsed.Segments,
-                    bounds.Right - 6 - badgeW);
-                if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme);
+                DrawStatusSegments(g, textLeft, bounds, theme, a, collapsed.Segments, textRight);
+                if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, logoOnRight);
                 return;
             }
 
             // ── 旧单段兜底 ──
             int dot = Math.Max(4, Math.Min(12, a.DotSize));
-            int dotX = bounds.X + 10;
+            int dotX = textLeft;
             int dotY = bounds.Y + (bounds.Height - dot) / 2;
             using (var dotBrush = new SolidBrush(stateColor))
             {
@@ -192,7 +204,7 @@ namespace StatusWidget
 
             string text = collapsed.Text ?? "空闲";
             int textX = dotX + dot + 8;
-            int textW = bounds.Width - (textX - bounds.X) - 10 - badgeW;
+            int textW = textRight - textX;
             var rect = new Rectangle(textX, bounds.Y, Math.Max(10, textW), bounds.Height);
 
             using (var textBrush = new SolidBrush(theme.PrimaryTextColor))
@@ -206,7 +218,40 @@ namespace StatusWidget
                 g.DrawString(text, theme.TextFont, textBrush, rect, format);
             }
 
-            if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme);
+            if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, logoOnRight);
+        }
+
+        /// <summary>
+        /// 画 DSH 鲸鱼图案（占满给定矩形，固定深灰边框，圆角 5px）。
+        ///
+        /// ⚠ Logo.Get() 是懒加载 + 缓存，这里不 new Image。
+        /// </summary>
+        private static void DrawLogo(Graphics g, Rectangle rect, Theme theme)
+        {
+            Image img = Logo.Get();
+            if (img != null)
+            {
+                var oldMode = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                try { g.DrawImage(img, rect); }
+                catch { /* 画失败就只画边框 */ }
+                g.InterpolationMode = oldMode;
+            }
+            else
+            {
+                // 兜底：画个深色方块（图标资源异常时也不留空白）
+                using (var b = new SolidBrush(Color.FromArgb(46, 50, 58)))
+                {
+                    g.FillRectangle(b, rect);
+                }
+            }
+
+            // 固定深灰边框（用户定 B：不跟状态变）
+            using (var pen = new Pen(Color.FromArgb(0x4A, 0x4A, 0x4A), 1f))
+            using (GraphicsPath path = Theme.RoundedRect(rect, 5))
+            {
+                g.DrawPath(pen, path);
+            }
         }
 
         /// <summary>算徽标宽度（「+N」胶囊）。</summary>
@@ -219,12 +264,14 @@ namespace StatusWidget
         /// <summary>
         /// 画完成徽标「+N」（验收 7：收起态在胶囊右上角，展开态在卡片右上角）。
         /// </summary>
-        private static void DrawBadge(Graphics g, Rectangle bounds, int count, Theme theme)
+        private static void DrawBadge(Graphics g, Rectangle bounds, int count, Theme theme, bool logoOnRight = false)
         {
             string text = "+" + count;
             int h = Math.Min(18, bounds.Height - 6);
             int w = MeasureBadge(g, theme, count);
-            int x = bounds.Right - w - 6;
+            // ⚠ 翻转时图案占最右 32px，徽标要画在图案左侧，否则重叠
+            int logoW = logoOnRight ? Math.Min(bounds.Height, 64) : 0;
+            int x = bounds.Right - w - 6 - logoW;
             int y = bounds.Y + (bounds.Height - h) / 2;
             var rect = new Rectangle(x, y, w, h);
 
@@ -314,8 +361,14 @@ namespace StatusWidget
         {
             int centerY = bounds.Y + bounds.Height / 2;
 
-            // ── 左侧收起按钮 [◀] ──
-            Rectangle btnRect = new Rectangle(bounds.X + 6, bounds.Y + (bounds.Height - 20) / 2, 22, 20);
+            // ── 最左侧 DSH 鲸鱼图案（展开态也画，用户要求 E1）──
+            int logoSize = Math.Min(bounds.Height, 64);
+            Rectangle logoRect = new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
+            DrawLogo(g, logoRect, theme);
+
+            // ── 收起按钮 [◀]（右移到图案之后）──
+            int btnLeft = bounds.X + logoSize + 8;
+            Rectangle btnRect = new Rectangle(btnLeft, bounds.Y + (bounds.Height - 20) / 2, 22, 20);
             using (var btnBrush = new SolidBrush(Color.FromArgb(22, 20, 20, 20)))
             {
                 g.FillRectangle(btnBrush, btnRect);
@@ -328,6 +381,9 @@ namespace StatusWidget
                 g.DrawLine(arrowPen, acx - 3, acy, acx + 3, acy + 5);
             }
 
+            // 状态段起点（图案 + 按钮之后）
+            int contentLeft = btnRect.Right + 10;
+
             CollapsedText collapsed = (snap == null || snap.Collapsed == null)
                 ? new CollapsedText { Text = "空闲", ColorKey = "idle" }
                 : snap.Collapsed;
@@ -337,7 +393,7 @@ namespace StatusWidget
             // 旧单段兜底
             if (collapsed.Segments == null || collapsed.Segments.Count == 0)
             {
-                int dotX = bounds.X + 34;
+                int dotX = contentLeft;
                 using (var dotBrush = new SolidBrush(theme.ColorFor(collapsed.ColorKey)))
                 {
                     g.FillEllipse(dotBrush, dotX, centerY - dot / 2, dot, dot);
@@ -357,7 +413,7 @@ namespace StatusWidget
             }
 
             // ── 状态筛选按钮（每段可点）──
-            int x = bounds.X + 34;
+            int x = contentLeft;
             int limitRight = bounds.Right - 10;
 
             using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))

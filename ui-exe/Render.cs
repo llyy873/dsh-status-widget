@@ -817,12 +817,12 @@ namespace StatusWidget
                         // ⚠ 用户多次反馈「星标被遮住」：根因是绘制矩形太窄（15px），
                         //   而放大后的星形字形实际更宽，DrawString 会裁掉超出部分。
                         //   改成：用 MeasureString 实测宽度，矩形给足（不裁）。
-                        const int StarSlotW = 15;   // 状态点左侧预留的槽位宽（布局用）
+                        const int StarSlotW = 19;   // 星标槽位（留足间距，不和状态点贴太近）
                         if (s.Pinned)
                         {
                             using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
                             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                            using (var starFont = new Font(theme.TitleFont.FontFamily, theme.TitleFont.Size * 1.1f, FontStyle.Regular))
+                            using (var starFont = new Font(theme.TitleFont.FontFamily, theme.TitleFont.Size * 1.0f, FontStyle.Regular))
                             {
                                 // 实测星形宽度，矩形给足宽高（不裁切）
                                 SizeF starSz = g.MeasureString("★", starFont);

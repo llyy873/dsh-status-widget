@@ -2167,8 +2167,8 @@ namespace StatusWidget
             int x = (int)Math.Round(_sizeFromLoc.X + (_sizeToLoc.X - _sizeFromLoc.X) * eased);
             int y = (int)Math.Round(_sizeFromLoc.Y + (_sizeToLoc.Y - _sizeFromLoc.Y) * eased);
 
-            // 动画期间不重建 Region 太频繁会有开销，但每帧一次可接受
-            ApplySize(w, h);
+            // 动画帧用轻量模式（不 Update、矩形 Region），避免掉帧
+            ApplySize(w, h, true);
             Location = new Point(x, y);
 
             if (t >= 1.0)
@@ -2313,7 +2313,7 @@ namespace StatusWidget
         /// ⚠ 不能只设 Size：DPI 缩放下 Region 会残留旧尺寸的裁剪，导致视觉不更新。
         ///   必须重设 Region + Invalidate。
         /// </summary>
-        private void ApplySize(int w, int h)
+        private void ApplySize(int w, int h, bool fast = false)
         {
             try
             {
@@ -2321,12 +2321,20 @@ namespace StatusWidget
                 // ⚠ DPI 修正：让窗口物理尺寸 = 逻辑尺寸（否则 125% 下缩成 0.8 倍）
                 ForcePhysicalSize(w, h);
 
-                // 强制重设 Region（圆角裁剪跟随新尺寸）
+                // 圆角裁剪 Region
                 if (_appearance.CornerRadius > 0)
                 {
-                    using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
+                    if (fast)
                     {
-                        Region = new Region(path);
+                        // 动画帧：用矩形 Region（极快，省 GraphicsPath 计算），结束帧再恢复圆角
+                        Region = new Region(new Rectangle(0, 0, w, h));
+                    }
+                    else
+                    {
+                        using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
+                        {
+                            Region = new Region(path);
+                        }
                     }
                 }
                 else
@@ -2335,7 +2343,8 @@ namespace StatusWidget
                 }
                 Render.ResetFingerprint();
                 Invalidate();
-                Update();   // 立即重绘，不等消息循环
+                // ⚠ 动画帧**不要** Update()：同步重绘会阻塞定时器导致掉帧；靠消息循环异步重绘
+                if (!fast) Update();
             }
             catch (Exception ex)
             {

@@ -824,13 +824,11 @@ namespace StatusWidget
                             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
                             using (var starFont = new Font(theme.TitleFont.FontFamily, theme.TitleFont.Size * 1.0f, FontStyle.Regular))
                             {
-                                // 实测星形宽度，矩形给足宽高（不裁切）
+                                // ⚠ 宽度按实测给足（防裁切），但**高度固定为行高**（不撑高行）
                                 SizeF starSz = g.MeasureString("★", starFont);
                                 float sw = Math.Max(StarSlotW, starSz.Width + 2);
-                                float sh = Math.Max(rowRect.Height + 4, starSz.Height + 2);
-                                float sy = rowRect.Y + (rowRect.Height - sh) / 2f;
                                 g.DrawString("★", starFont, starBrush,
-                                    new RectangleF(rowRect.X - 3, sy, sw, sh), sf);
+                                    new RectangleF(rowRect.X - 3, rowRect.Y, sw, rowRect.Height), sf);
                             }
                         }
 

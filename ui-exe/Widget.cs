@@ -903,6 +903,8 @@ namespace StatusWidget
             string applied = Backdrop.Apply(Handle, _appearance.Backdrop, LogMsg);
             Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
             Backdrop.ApplyDarkMode(Handle, Theme.IsSystemDark());
+            // ⚠ 去掉 DWM 系统边框，让胶囊只有**一条**框（用户要求「整干净」）
+            Backdrop.RemoveSystemBorder(Handle, LogMsg);
 
             // 圆角裁剪（DWM 失败时用）
             if (_appearance.CornerRadius > 0)

@@ -1,0 +1,59 @@
+﻿name: CI
+
+on:
+  push:
+    branches: [main, plain]
+  pull_request:
+    branches: [main, plain]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        branch: [main, plain]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: JS syntax check
+        shell: pwsh
+        run: |
+          $fail = 0
+          Get-ChildItem -Recurse -Include *.js,*.mjs |
+            Where-Object { $_.FullName -notmatch 'node_modules|build' } |
+            ForEach-Object {
+              node --check $_.FullName
+              if ($LASTEXITCODE -ne 0) { $fail++; Write-Error "Syntax error: $($_.Name)" }
+            }
+          if ($fail -gt 0) { exit 1 }
+
+      - name: Run tests
+        shell: pwsh
+        run: node tests/all.mjs
+
+      - name: C# compile check
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $wpf = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF"
+          $out = "$env:TEMP\_ci_check.exe"
+          $src = Get-ChildItem "ui-exe\*.cs" | ForEach-Object { "`"$($_.FullName)`"" }
+          $args = @(
+            "/nologo", "/target:winexe", "/optimize+", "/out:$out",
+            "/win32manifest:`"ui-exe\app.manifest`"",
+            "/r:System.dll", "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
+            "/r:System.Core.dll", "/r:System.Web.Extensions.dll", "/r:Microsoft.CSharp.dll",
+            "/r:$wpf\PresentationCore.dll", "/r:$wpf\WindowsBase.dll"
+          ) + $src
+          & $csc @args
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "C# compile OK"

@@ -1,8 +1,8 @@
-// @impl v1-stub
-// @fill 贴边隐藏（DetectEdge 返回 left/right + 6px 缩进 + 200ms 光标轮询）、右键菜单
-// @why  v1 不做贴边隐藏。但接口完整（DetectEdge / ClampDrag），
-//       且 ClampDrag **v1 就真实现**（窗口不能拖出屏幕）。
-//       将来填实现时只改 DetectEdge，Widget.cs 的拖动逻辑不用动。
+// @impl v1-full
+// @fill 贴边几何计算（DetectEdge / HiddenPosition / ClampDrag）+ 光标轮询
+// @why  贴边隐藏需要纯几何计算，放这里便于单测；Widget.cs 只管调用
+//
+// ⚠ v1 已实现贴边隐藏（不再是 stub）；接口保持 DetectEdge / ClampDrag 两个入口
 
 using System;
 using System.Diagnostics;
@@ -16,10 +16,10 @@ namespace StatusWidget
     /// <summary>
     /// 交互辅助（贴边检测 / 拖动夹取）。
     ///
-    /// v1 状态：
-    ///   - `ClampDrag` **v1 就真实现**（窗口不能拖到屏幕外）
-    ///   - `DetectEdge` 恒返回 null（不做贴边隐藏）
-    ///   - `ShowContextMenu` 空实现（不做右键菜单）
+    /// v1 状态（**已全部实现**，不再是 stub）：
+    ///   - `ClampDrag`    窗口不能拖到屏幕外
+    ///   - `DetectEdge`   四边吸附检测（返回 Side + 吸附位置 + 是否隐藏）
+    ///   - `HiddenPosition` 隐藏后的位置（只露 PeekPixels 一条）
     /// </summary>
     public static class Interact
     {
@@ -42,9 +42,8 @@ namespace StatusWidget
         /// <summary>
         /// 贴边检测结果（**预留接口**）。
         ///
-        /// @impl v1-stub  现在恒返回 Side=None、ShouldHide=false
-        /// @fill 将来实现贴边隐藏：检测窗口距哪条边 < EdgeThreshold，
-        ///       返回吸附后的位置 + 是否隐藏（露出 PeekPixels 一条）
+        /// @impl v1-full  返回 Side + 吸附位置 + 是否隐藏
+        /// @fill 检测窗口距哪条边 < EdgeThreshold，返回吸附位置 + 是否隐藏
         /// @why 接口先定完整（四边 + 隐藏信息），以后只改 DetectEdge 内部，
         ///      Widget.cs 的拖动/定位逻辑一行不用动。
         /// </summary>
@@ -64,13 +63,9 @@ namespace StatusWidget
         }
 
         /// <summary>
-        /// 检测是否贴到屏幕边缘（**预留接口，v1 恒不吸附**）。
+        /// 检测是否贴到屏幕边缘（四边吸附）。
         ///
-        /// @impl v1-stub
-        /// @fill 将来实现：
-        ///   1. 判断窗口四条边各自距工作区边缘是否 < threshold
-        ///   2. 返回最近的边 + 吸附后位置
-        ///   3. ShouldHide=true 时 VisiblePixels = PeekPixels
+        /// @impl v1-full  四边检测已实现
         ///
         /// @param x 窗口左边界
         /// @param y 窗口上边界
@@ -185,7 +180,7 @@ namespace StatusWidget
         /// <summary>
         /// 检测是否贴到屏幕左/右边缘（旧接口，保留兼容）。
         ///
-        /// @impl v1-stub  恒返回 null
+        /// @impl v1-full  用 DetectEdge 的 Side 转字符串（保留兼容）
         /// @fill 用 DetectEdge 的 Side 转字符串
         /// </summary>
         public static string DetectEdge(int x, int y, int width, Rectangle workArea)

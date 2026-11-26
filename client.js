@@ -87,7 +87,6 @@ window.__ModuleLoader__.load({
       maxRows: '展开最大行数',
       expandAnimMs: '展开动画时长',
       flashTimes: '闪烁次数',
-      flashScale: '闪烁缩放',
       doneLingerMin: '完成保留时长',
       edgeEnabled: '贴边隐藏',
       sizeHint: '收起态宽度在最小/最大之间按文案长度自适应。完成保留时长到期后，完成的会话转「空闲」并从胶囊消散。闪烁次数填 0 可关闭闪烁。',
@@ -141,7 +140,6 @@ window.__ModuleLoader__.load({
       maxRows: 'Max rows',
       expandAnimMs: 'Expand animation',
       flashTimes: 'Flash count',
-      flashScale: 'Flash scale',
       doneLingerMin: 'Done display time',
       edgeEnabled: 'Edge hiding',
       sizeHint: 'Collapsed width auto-fits between min and max. Once the done display time passes, finished sessions turn idle and fade off the capsule. Set flash count to 0 to disable flashing.',
@@ -458,6 +456,11 @@ window.__ModuleLoader__.load({
 
     // ══ 设置页组件 ═══════════════════════════════════════
 
+
+    // ══════════════════════════════════════════════════════════════
+    //  [1] 设置页主体
+    //  SettingsPage（React 组件）+ SettingsIcon + registerSettings
+    // ══════════════════════════════════════════════════════════════
     function SettingsPage(props) {
       const ctx = props.ctx
       const [settings, setSettings] = React.useState(null)
@@ -636,22 +639,20 @@ window.__ModuleLoader__.load({
         group(dict.groupSize, [
           stepper(dict.collapsedHeight, collapsed.height ?? 32, 24, 48, dict.px,
             v => patch({ collapsed: { height: v } })),
-          stepper(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 100, 240, dict.px,
-            v => patch({ collapsed: { minWidth: v } })),
-          stepper(dict.collapsedMaxWidth, collapsed.maxWidth ?? 260, 160, 400, dict.px,
-            v => patch({ collapsed: { maxWidth: v } })),
-          stepper(dict.expandedWidth, expanded.width ?? 320, 240, 800, dict.px,
-            v => patch({ expanded: { width: v } })),
+          slider(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 100, 240, dict.px,
+            v => patch({ collapsed: { minWidth: v } }), 2),
+          slider(dict.collapsedMaxWidth, collapsed.maxWidth ?? 260, 160, 400, dict.px,
+            v => patch({ collapsed: { maxWidth: v } }), 2),
+          slider(dict.expandedWidth, expanded.width ?? 320, 240, 800, dict.px,
+            v => patch({ expanded: { width: v } }), 5),
           stepper(dict.maxRows, expanded.maxRows ?? 5, 1, 20, dict.rowUnit,
             v => patch({ expanded: { maxRows: v } })),
-          stepper(dict.fontSize, s.fontSize ?? 12, 10, 22, dict.px,
+          stepper(dict.fontSize, s.fontSize ?? 15, 10, 22, dict.px,
             v => patch({ fontSize: v })),
-          stepper(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
-            v => patch({ expanded: { animMs: v } })),
+          slider(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
+            v => patch({ expanded: { animMs: v } }), 10),
           stepper(dict.flashTimes, flashCfg.times ?? 10, 0, 30, dict.times,
             v => patch({ flash: { times: v } })),
-          stepper(dict.flashScale, Math.round((flashCfg.scale ?? 1.04) * 100), 100, 110, dict.pctOfBase,
-            v => patch({ flash: { scale: v / 100 } })),
           stepper(dict.doneLingerMin, doneLingerMin, 1, 60, dict.minUnit,
             v => patch({ doneLingerMs: v * 60000 })),
           toggle(dict.edgeEnabled, edgeCfg.enabled !== false,
@@ -793,6 +794,11 @@ window.__ModuleLoader__.load({
       boxSizing: 'border-box',
     }
 
+
+    // ══════════════════════════════════════════════════════════════
+    //  [2] 设置页 · 布局工具
+    //  group / hint / stepper（拼装设置页的小工具）
+    // ══════════════════════════════════════════════════════════════
     function group(title, children) {
       return h('section', { style: GROUP, key: title },
         h('h3', { style: GROUP_TITLE }, title),
@@ -806,27 +812,58 @@ window.__ModuleLoader__.load({
         style: { margin: '6px 0 0', fontSize: 12, lineHeight: '18px', opacity: 0.6 },
       }, text)
     }
+    /**
+     * 数值滑块（**真正的 range 滑块**，不是 −/+ 步进器）。
+     *
+     * ⚠ 用户明确要求：设置页要用滑块，不要点 −/+ 一点点加。
+     * ⚠ 拖动时只更新本地显示，停手 400ms 才提交（patch 无防抖，
+     *   不防抖会每像素发一次 POST）。
+     * ⚠ 必须是 React 组件（内部用 useState/useRef/useEffect）。
+     */
+    function Slider({ label, value, min, max, unit, onChange, step = 1 }) {
+      const [local, setLocal] = React.useState(value)
+      const timerRef = React.useRef(null)
 
-    function stepper(label, value, min, max, unit, onChange) {
+      // 外部值变化时同步（如重置）
+      React.useEffect(() => { setLocal(value) }, [value])
+
+      // 卸载时清定时器
+      React.useEffect(() => () => {
+        if (timerRef.current) clearTimeout(timerRef.current)
+      }, [])
+
+      const handle = (next) => {
+        setLocal(next)
+        if (timerRef.current) clearTimeout(timerRef.current)
+        timerRef.current = setTimeout(() => { onChange(next) }, 400)
+      }
+
       return h('div', { style: ROW, key: label },
         h('div', { style: ROW_TEXT }, label),
-        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-          h('button', {
-            type: 'button',
-            style: { ...BTN, opacity: value <= min ? 0.35 : 1 },
-            disabled: value <= min,
-            onClick: () => onChange(Math.max(min, value - 1)),
-          }, '−'),
-          h('span', { style: VALUE }, String(value)),
-          h('button', {
-            type: 'button',
-            style: { ...BTN, opacity: value >= max ? 0.35 : 1 },
-            disabled: value >= max,
-            onClick: () => onChange(Math.min(max, value + 1)),
-          }, '+'),
-          h('span', { style: { fontSize: 12, opacity: 0.6, minWidth: 16 } }, unit),
+        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 190 } },
+          h('input', {
+            type: 'range',
+            min,
+            max,
+            step,
+            value: local,
+            onChange: e => handle(Number(e.target.value)),
+            style: { flex: 1, minWidth: 120, accentColor: 'var(--dsw-alias-brand-primary, #111)' },
+          }),
+          h('span', { style: { ...VALUE, minWidth: 42, textAlign: 'right' } }, String(local)),
+          h('span', { style: { fontSize: 12, opacity: 0.6, minWidth: 20 } }, unit),
         ),
       )
+    }
+
+    /** 生成滑块元素（供 group 用）。 */
+    function slider(label, value, min, max, unit, onChange, step) {
+      return h(Slider, { key: label, label, value, min, max, unit, onChange, step })
+    }
+
+    /** 兼容旧名：stepper 现在也是滑块。 */
+    function stepper(label, value, min, max, unit, onChange) {
+      return h(Slider, { key: label, label, value, min, max, unit, onChange })
     }
 
     /**
@@ -890,6 +927,11 @@ window.__ModuleLoader__.load({
      * ⚠ 拖滑杆时只更新本地显示，停手 400ms 才提交（patch 无防抖，
      *   不防抖会每像素发一次 POST）。
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [3] 设置页 · 音量与颜色行
+    //  VolumeRow / ColorRow（React 组件 + 轻量包装）
+    // ══════════════════════════════════════════════════════════════
     function VolumeRow({ label, value, onChange, muted }) {
       const [local, setLocal] = React.useState(value)
       const timerRef = React.useRef(null)
@@ -941,6 +983,11 @@ window.__ModuleLoader__.load({
      * 上传协议（不用 multipart，省解析）：
      *   POST /audio?slot=done, header x-filename, body = 原始二进制
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [4] 设置页 · 音频行
+    //  AudioRow：导入/删除/试听 + 音量（含 React 组件 + 包装）
+    // ══════════════════════════════════════════════════════════════
     function AudioRow({ label, slot, currentName, onChanged, dict }) {
       const [busy, setBusy] = React.useState(false)
       const [err, setErr] = React.useState(null)
@@ -1066,6 +1113,11 @@ window.__ModuleLoader__.load({
      * ⚠ 做成**独立组件**（内部 useState）：点击后立刻显示「已点击 xxx」，
      *   这样能一眼看出事件是否被接收（比看日志快）。
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [5] 设置页 · 主题按钮
+    //  ThemeButtons（深色/浅色/跟随系统）
+    // ══════════════════════════════════════════════════════════════
     function ThemeButtons(props) {
       const { onSelect } = props
       const [last, setLast] = React.useState(null)
@@ -1178,6 +1230,11 @@ window.__ModuleLoader__.load({
     }
 
     /** 深合并（乐观更新用） */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [6] 工具函数
+    //  deepMerge / toggle / textRow / selectRow
+    // ══════════════════════════════════════════════════════════════
     function deepMerge(base, partial) {
       const out = { ...base }
       for (const [k, v] of Object.entries(partial ?? {})) {

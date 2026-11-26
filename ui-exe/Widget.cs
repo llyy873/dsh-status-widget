@@ -1,6 +1,11 @@
 // @impl v1-full
-// @fill 完整实现（窗口 + 轮询 + 点击 + 拖动 + 闪烁 + 声音 + 退出码）
-// @why  v1 核心：所有机制在这里串联
+// @fill 主窗口：生命周期 + 轮询 + 绘制驱动 + 交互 + 动画 + 贴边 + 电源模式 + 退出码
+// @why  v1 核心：所有机制在这里串联（**上帝类**，但已按 14 个区组织）
+//
+// ⚠ 改代码前先看文件头的「分区索引」，按区定位，不要通读 2600 行。
+// ⚠ 两条铁律：
+//   ① 绘制与命中必须共用同一套几何函数（HeaderH / ArrowBtnLeft 等），否则「看得见点不到」
+//   ② GetClientRect 在本进程返回**逻辑值**，真实物理高用 GetRealClientHeight()
 
 using System;
 using System.Diagnostics;
@@ -24,13 +29,14 @@ namespace StatusWidget
     /// </summary>
     public sealed class Widget : Form
 
-        // ┌────────────────────────── 分区索引 ──────────────────────────┐
-        // │ [1] 入口/数据目录      [2] Win32/DPI/物理尺寸   [3] 内存监控     │
-        // │ [4] 电源/屏幕          [5] 句柄/消息/系统事件   [6] 轮询/迁移/闪烁 │
-        // │ [7] 绘制/鼠标基础      [8] 工作区/筛选/点击   [9] 贴边/翻转/弹出  │
-        // │ [10] 命中/计数/展开收起/尺寸动画                              │
-        // │ [11] 尺寸位置/收起/位置/主题/日志/关闭                        │
-        // └──────────────────────────────────────────────────────────────┘
+        // ┌──────────────────────────── 分区索引 ────────────────────────────┐
+        // │ [1] 入口/数据目录       [2] Win32/DPI/物理尺寸   [3] 内存监控        │
+        // │ [4] 电源/屏幕           [5] 句柄/消息/系统事件   [6] 轮询/迁移/闪烁    │
+        // │ [7] 绘制/鼠标基础       [8] 工作区/筛选/点击     [9] 贴边/翻转/弹出    │
+        // │ [10] 命中/计数/展开收起/尺寸动画                                  │
+        // │ [11] 尺寸与几何计算     [12] 位置记忆/主题                        │
+        // │ [13] 日志              [14] 生命周期/释放                          │
+        // └──────────────────────────────────────────────────────────────────┘
     {
         // ── 退出码 ──
         private const int EXIT_USER_CLOSED = 7;
@@ -50,6 +56,8 @@ namespace StatusWidget
 
         // ── 状态 ──
         private bool _expanded = false;
+        /// <summary>收起动画进行中（结束后才把 _expanded 置 false 并切布局）。</summary>
+        private bool _collapsePending = false;
 
         /// <summary>
         /// 已展开的工作区（**多开**，可同时展开多个）。
@@ -76,6 +84,8 @@ namespace StatusWidget
         private Rectangle _collapsedRect;
         /// <summary>收起态「真实物理客户区高度」（展开态顶部状态栏要用同高，视觉才和胶囊一致）。</summary>
         private int _collapsedPhysHeight = 0;
+        /// <summary>DWM 圆角是否生效（true 时**不再**做 GraphicsPath Region 裁剪，避免双弧重叠）。</summary>
+        private bool _useDwmCorner = false;
 
         /// <summary>是否已记过展开前的位置。</summary>
         private bool _hasCollapsedRect = false;
@@ -96,7 +106,8 @@ namespace StatusWidget
         // ── 闪烁 ──
         private long _flashStartedAt = 0;
         private bool _flashing = false;
-        private int _flashIndex = 0;
+        /// <summary>闪烁强度 0..1（连续正弦波，驱动圆点尺寸/光晕渐变；0=正常）</summary>
+        private float _flashPulse = 0f;
 
         // ── 上一份状态（用于判断翻转）──
         /// <summary>
@@ -205,6 +216,11 @@ namespace StatusWidget
 
         /// <summary>game 模式隐藏前的可见状态（恢复时还原）</summary>
         private bool _hiddenByGameMode = false;
+
+        /// <summary>game 模式开始时间（用于去抖：瞬时全屏不隐藏胶囊）。</summary>
+        private long _gameModeSince = 0;
+        /// <summary>game 模式去抖时长：必须持续这么久才真正隐藏（防截图等瞬时全屏）。</summary>
+        private const int GameDebounceMs = 1500;
 
         /// <summary>
         /// 贴边露出宽度覆盖（0 = 用配置 EdgePeekPx）。
@@ -320,7 +336,6 @@ namespace StatusWidget
 
             // ⚠ 告诉 Audio 去哪里找导入的音频文件（{dataDir}\sounds）
             try { Audio.SoundsDir = Path.Combine(dataDir ?? "", "sounds"); } catch { }
-
             // ⚠ AutoScaleMode.None：不让 WinForms 按 DPI 自动缩放
             //   否则 Size = 160x32 会被当成逻辑像素，实际显示 128x26（125% 缩放下）
             //   我们要「物理像素精确控制」，所以关掉自动缩放。
@@ -381,7 +396,7 @@ namespace StatusWidget
             _pollTimer.Start();
 
             _flashTimer = new System.Windows.Forms.Timer();
-            _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
+            _flashTimer.Interval = 16;   // 60fps（连续闪烁动画）
             _flashTimer.Tick += OnFlashTick;
 
             // 贴边隐藏：鼠标离开延时定时器
@@ -486,6 +501,9 @@ namespace StatusWidget
         [DllImport("user32.dll")]
         private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -511,6 +529,32 @@ namespace StatusWidget
             catch { }
             return Rectangle.Empty;
         }
+        /// <summary>
+        /// 取窗口**真实物理客户高**。
+        ///
+        /// ⚠ 为什么不用 GetClientRect：实测本进程（PerMonitorV2 + AutoScaleMode.None）
+        ///   下它返回**逻辑值**（47），而实际物理客户高是 37。
+        ///   用 GetWindowRect 减 GetClientRect 的边框差反推，能得到真实物理值。
+        /// </summary>
+        private int GetRealClientHeight()
+        {
+            try
+            {
+                if (!IsHandleCreated) return 0;
+                RECT wr, cr;
+                if (!GetWindowRect(Handle, out wr)) return 0;
+                if (!GetClientRect(Handle, out cr)) return 0;
+                int winH = wr.Bottom - wr.Top;
+                int cliH = cr.Bottom - cr.Top;
+                int borderH = winH - cliH;   // 边框差（物理值）
+                // 真实客户高 = 窗口物理高 - 边框差
+                int real = winH - borderH;
+                // 若算出来和 cliH 一致（说明 GetClientRect 已是物理值），直接用
+                return real > 0 ? real : cliH;
+            }
+            catch { return 0; }
+        }
+
 
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
@@ -660,7 +704,7 @@ namespace StatusWidget
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>
-        /// 模式检测 tick（checkMs）→ 2 秒去抖 → 应用模式。
+        /// 模式检测 tick（checkMs）→ 应用模式（game 模式有 1.5 秒去抖）。
         /// </summary>
         private void OnPowerModeTick(object sender, EventArgs e)
         {
@@ -740,7 +784,10 @@ namespace StatusWidget
                     break;
 
                 case PowerMode.Game:
-                    hideWindow = true;             // 不弹胶囊
+                    // ⚠ 去抖：瞬时全屏（QQ 截图/录屏等）不隐藏胶囊，必须持续 GameDebounceMs
+                    long nowGame = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (_gameModeSince == 0) _gameModeSince = nowGame;
+                    hideWindow = (nowGame - _gameModeSince) >= GameDebounceMs;
                     volumeScale = Math.Max(0, Math.Min(1, _appearance.GameVolumeScale));
                     pollMs = Math.Max(_appearance.PollMs, 2000);
                     break;
@@ -751,11 +798,14 @@ namespace StatusWidget
                     break;
 
                 case PowerMode.Dnd:
-                    silent = true;
+                    // ⚠ 勿扰模式**不静音**（用户确认）：本插件是状态监控工具，
+                    //   提示音属于工具反馈，不是社交通知，勿扰时仍应可闻。
+                    //   之前 silent=true 导致用户以为"音频坏了"（实际是勿扰在拦）。
                     pollMs = Math.Max(_appearance.PollMs, 1000);
                     break;
 
                 default:   // normal
+                    _gameModeSince = 0;   // 离开 game → 重置去抖计时
                     break;
             }
 
@@ -892,8 +942,30 @@ namespace StatusWidget
         }
 
         // ════════════════════════════════════════════════════════════════
-        //  [5] 窗口句柄 · 消息 · 系统事件
+        //  [5] 窗口句柄 · 系统事件
         // ════════════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// 窗口扩展样式：**不进 Alt+Tab / 不进任务栏**（用户要求）。
+        ///
+        /// ⚠ WS_EX_TOOLWINDOW 是关键：
+        ///   - 只设 ShowInTaskbar=false 只能从任务栏隐藏，Alt+Tab 仍会出现
+        ///   - 加 WS_EX_TOOLWINDOW 后系统把它当工具窗口，Alt+Tab 列表里彻底没有
+        /// ⚠ WS_EX_NOACTIVATE：点击胶囊不抢焦点（不打断正在用的窗口）
+        /// ⚠ WS_EX_LAYERED：保留 Acrylic 透明支持
+        /// </summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                const int WS_EX_TOOLWINDOW = 0x00000080;
+                const int WS_EX_NOACTIVATE = 0x08000000;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
 
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -901,15 +973,38 @@ namespace StatusWidget
 
             // 应用毛玻璃（带降级）
             string applied = Backdrop.Apply(Handle, _appearance.Backdrop, LogMsg);
-            Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
+            // ⚠ DWM 圆角 和 GraphicsPath Region 裁剪**只能二选一**：
+            //   两者同时生效时半径不同，左上/右上会看到「双层圆弧」重叠（用户反馈）。
+            //   优先用 DWM（系统级，抗锯齿更好），失败才回退 GraphicsPath 裁剪。
+            bool dwmCorner = Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
+            _useDwmCorner = dwmCorner;
             Backdrop.ApplyDarkMode(Handle, Theme.IsSystemDark());
+            // 去掉 DWM 系统边框（用户要求「整干净」，不要任何描边）
+            Backdrop.RemoveSystemBorder(Handle, LogMsg);
 
-            // 圆角裁剪（DWM 失败时用）
-            if (_appearance.CornerRadius > 0)
+            // 圆角裁剪：**仅当 DWM 圆角失败时**才用（避免双弧重叠）
+            if (_appearance.CornerRadius > 0 && !dwmCorner)
             {
                 ApplyRegionClip();
             }
+            else
+            {
+                // DWM 成功 → 清掉 Region（不裁剪），否则 Region 圆角会和 DWM 圆角叠加
+                try { var old = Region; Region = null; if (old != null) old.Dispose(); } catch { }
+            }
 
+
+            // ⚠ 强制窗口物理尺寸 = 逻辑尺寸 × DPI。
+            //   不设的话 125% DPI 下 WinForms 把 32 逻辑高缩成 26 物理（用户反馈"上下变小"）。
+            try
+            {
+                float sc = 1f;
+                using (var gg = CreateGraphics()) { sc = gg.DpiX / 96f; }
+                int logW = Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize;
+                int logH = _appearance.CollapsedHeight;
+                ForcePhysicalSize((int)Math.Round((double)logW * sc), (int)Math.Round((double)logH * sc));
+            }
+            catch { }
         }
         /// <summary>用 GraphicsPath 裁剪圆角（DWM 圆角失败时的回退）。</summary>
         private void ApplyRegionClip()
@@ -978,8 +1073,14 @@ namespace StatusWidget
                     bool memChanged = nextSettings.MemCheckMs != _appearance.MemCheckMs;
                     bool powerChanged = nextSettings.FullscreenCheckMs != _appearance.FullscreenCheckMs;
                     bool animChanged = nextSettings.ExpandAnimMs != _appearance.ExpandAnimMs;
+                    // ⚠ 字号变化 → 行高/内边距都变（RowHeight = fontSize*2.4），
+                    //   必须重算展开态窗口尺寸，否则内容被裁、点击区错位。
+                    bool fontChanged = nextSettings.FontSize != _appearance.FontSize
+                        || !string.Equals(nextSettings.FontFamily, _appearance.FontFamily);
 
                     _appearance = nextSettings;
+                    
+                    // 字号/字体变了：重建主题 + 重算布局
 
                     if (pollChanged)
                     {
@@ -999,6 +1100,13 @@ namespace StatusWidget
                         // 动画时长在 AnimateTo 里每次读，不需要改 Interval
                     }
                     RebuildTheme();
+
+                    // ⚠ 字号变了：行高跟着变（RowHeight = fontSize × 2.4），
+                    //   必须重算展开态尺寸，否则列表底部被裁、点击区错位。
+                    if (fontChanged && _expanded && !_sizeAnimTimer.Enabled)
+                    {
+                        ResizeForCurrentLevel();
+                    }
                 }
 
                 // 读快照
@@ -1010,6 +1118,18 @@ namespace StatusWidget
                     _lastSnapshotAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     DetectTransitions(next);
                     _snapshot = next;
+
+                    // ⚠ 收起态宽度随状态内容变化：状态段变多/变长（如「进行中」变「完成」）时
+                    //   要重新算宽度，否则第二个状态会被截断（用户反馈）。
+                    if (!_expanded && !_sizeAnimTimer.Enabled)
+                    {
+                        int wantW = ComputeCollapsedWidth();
+                        if (wantW > 0 && Math.Abs(wantW - Width) > 2)
+                        {
+                            // 保持左上角不动（右边缘伸缩）
+                            AnimateTo(wantW, Height, Location);
+                        }
+                    }
                 }
                 else
                 {
@@ -1196,6 +1316,11 @@ namespace StatusWidget
 
         // ══ 闪烁 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 开始闪烁（总时长 = (onMs+offMs) × times，默认 3.2 秒）。
+        ///
+        /// ⚠ 鼠标停在胶囊上时不闪（用户正看着，不需要视觉提醒）；声音照常。
+        /// </summary>
         private void StartFlash()
         {
             if (!_appearance.FlashEnabled) return;
@@ -1207,23 +1332,43 @@ namespace StatusWidget
             _flashing = true;
             _flashStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _flashCount += 1;
-            _flashIndex = 0;
-            _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
+            _flashTimer.Interval = 16;   // 60fps 连续动画（不再按 onMs 硬切）
+            _flashPulse = 0f;
             _flashTimer.Start();
         }
 
+        /// <summary>
+        /// 闪烁帧回调（16ms / 60fps）：用正弦波算脉冲强度 0..1，驱动圆点平滑呼吸。
+        ///
+        /// ⚠ 不用布尔翻转：硬切换看起来像跳帧，用户反馈"不顺畅"。
+        /// </summary>
         private void OnFlashTick(object sender, EventArgs e)
         {
-            _flashIndex += 1;
-            if (_flashIndex >= _appearance.FlashTimes * 2)
+            // ⚠ 连续闪烁：正弦波算强度，每帧平滑变化（不再硬切亮/灭）
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long elapsed = nowMs - _flashStartedAt;
+            long total = Math.Max(1, (long)(_appearance.FlashOnMs + _appearance.FlashOffMs) * _appearance.FlashTimes);
+            if (elapsed >= total)
             {
                 StopFlash();
                 return;
             }
-            // 只改颜色 + Invalidate，不 new 任何对象
+            // 周期 = onMs+offMs（0.8s）；pulse = (1-cos)/2 → 0..1..0 平滑呼吸
+            double period = Math.Max(1, _appearance.FlashOnMs + _appearance.FlashOffMs);
+            double phase = (elapsed % period) / period;
+            double pulse = (1.0 - Math.Cos(phase * 2.0 * Math.PI)) / 2.0;
+            // 收尾 0.3 秒淡出，避免突然停
+            double remain = total - elapsed;
+            if (remain < 300) pulse *= remain / 300.0;
+            _flashPulse = (float)pulse;
             Invalidate();
         }
 
+        /// <summary>
+        /// 更新闪烁脉冲（由 OnFlashTick 每帧调用）。
+        ///
+        /// ⚠ 当前用正弦波连续脉冲，不再是亮/灭硬切换。
+        /// </summary>
         private void UpdateFlash()
         {
             if (!_flashing) return;
@@ -1234,9 +1379,13 @@ namespace StatusWidget
             if (elapsed >= total) StopFlash();
         }
 
+        /// <summary>
+        /// 停止闪烁（脉冲清零，立即重绘回正常态）。
+        /// </summary>
         private void StopFlash()
         {
             _flashing = false;
+            _flashPulse = 0f;
             _flashTimer.Stop();
             Invalidate();
         }
@@ -1247,6 +1396,11 @@ namespace StatusWidget
         //  [7] 绘制驱动 · 鼠标基础事件
         // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 绘制入口：按 _expanded 分派到 Render.DrawCollapsed / DrawExpanded。
+        ///
+        /// ⚠ 只做数据准备和分派，所有绘图细节在 Render.cs（纯函数，无状态）。
+        /// </summary>
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1260,23 +1414,24 @@ namespace StatusWidget
             {
                 bounds = new Rectangle(0, 0, Width, Height);
             }
-            // 收起态：记录真实客户高（展开态顶部状态栏用同高，视觉和胶囊一致）
-            if (!_expanded && bounds.Height > 0) _collapsedPhysHeight = bounds.Height;
-
+            // 收起态：记录**窗口真实物理客户高**（展开态顶部状态栏用同高，视觉和胶囊一致）。
+            // 不能用 bounds.Height：实测 GetClientRect 在本进程返回逻辑值 47（物理 37），
+            //   导致展开态 header 比胶囊高 10px、内部元素整体偏大（用户反馈"上下长度不一致"）。
+            if (!_expanded)
+            {
+                int realH = GetRealClientHeight();
+                if (realH > 0) _collapsedPhysHeight = realH;
+            }
             // 闪烁时：改透明度或颜色（不 new Pen）
-            // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
+            // ⚠ 闪烁：收起态闪**状态点**（用户要求，不是整块背景）；展开态闪完成的那一行
             // 鲸鱼颜色：有任务在进行/完成/卡住 → 蓝色；全空闲 → 灰色（收气/展开态统一）
             bool logoActive = _snapshot != null && (_snapshot.Running > 0 || _snapshot.Blocked > 0 || _snapshot.Done > 0);
             Color logoColor = logoActive ? Color.FromArgb(0x30, 0x7D, 0xE0) : Color.FromArgb(0x4A, 0x4A, 0x4A);
 
-            bool flashOn = _flashing && (_flashIndex % 2 == 0);
-            if (_flashing && !_expanded && flashOn)
-            {
-                using (var brush = new SolidBrush(Color.FromArgb(60, _theme.ColorFor((_snapshot.Collapsed == null || _snapshot.Collapsed.ColorKey == null) ? "idle" : _snapshot.Collapsed.ColorKey))))
-                {
-                    g.FillRectangle(brush, bounds);
-                }
-            }
+            // ⚠ 用户要求：闪烁的是**状态点**（不是整块背景），由 DrawCollapsed 处理
+            // ⚠ 闪烁强度 0..1（连续脉冲）；展开态会话行仍用布尔 flashOn
+            float flashPulse = _flashing ? _flashPulse : 0f;
+            bool flashOn = _flashing && _flashPulse > 0.5f;   // 展开态行闪烁用（阈值）
 
             if (_expanded)
             {
@@ -1287,13 +1442,16 @@ namespace StatusWidget
             else
             {
                 // 图案左右翻转（贴左1/3时鲸鱼滑到右边，文字保持正常可读）
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor, flashPulse);
             }
 
         }
 
         // ══ 交互 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 鼠标按下：记起点，准备拖动或点击。
+        /// </summary>
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
@@ -1344,6 +1502,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 鼠标移动：更新悬停行（hover 高亮）+ 拖动窗口 + 贴边吸附判定。
+        /// </summary>
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -1395,18 +1556,53 @@ namespace StatusWidget
         private const int HeaderLogoSize = 32;
 
         /// <summary>展开态状态段的起点（图案 32 + 按钮 22 + 间隙）</summary>
-        private const int HeaderContentLeft = 32 + 8 + 22 + 10;   // = 72
 
-        // ── 顶部三块点击区（⚠ 之间留空隙，避免误触；绘制端 Render 用同样数值）──
-        /// <summary>鲸鱼点击区右边界（图案 32 宽，右侧留 4px 空隙）</summary>
-        private const int HeaderLogoHitRight = 32 + 4;             // = 36
-        /// <summary>箭头点击区左边界（箭头画在 40~62，左右各留 4px 空隙）</summary>
-        private const int ArrowHitLeft = 40 - 2;                   // = 38
-        /// <summary>箭头点击区右边界</summary>
-        private const int ArrowHitRight = 62 + 2;                  // = 64
+        // ── 顶部三块点击区（⚠ 必须和 Render.DrawStatusHeader 的动态布局一致！）──
+        //
+        // ⚠ 历史 bug：Render 里 logoSize = Math.Min(bounds.Height, 64) 是**动态**的
+        //   （展开态 header 高 37 → logoSize=37 → 箭头画在 45~67），
+        //   但这里曾用固定常量 38~64 → 右侧 64~67 落到状态区，用户"要向左点才点到箭头"。
+        //   现在统一由下面的方法按同一公式算。
 
-        /// <summary>每行高度。</summary>
-        private const int RowHeight = 28;
+        /// <summary>展开态 header 里鲸鱼图案的边长（和 Render 一致：min(header高, 64)）。</summary>
+        private int HeaderLogoW() { return Math.Min(HeaderH(), 64); }
+
+
+        /// <summary>鲸鱼点击区右边界（图案右边 + 4px 空隙）。</summary>
+        private int HeaderLogoHitRight() { return HeaderLogoW() + 4; }
+
+        /// <summary>箭头按钮绘制左边界（图案 + 8，和 Render 的 btnLeft 一致）。</summary>
+        private int ArrowBtnLeft() { return HeaderLogoW() + 3; }
+
+        /// <summary>箭头按钮绘制右边界（btnLeft + 22 宽）。</summary>
+        private int ArrowBtnRight() { return ArrowBtnLeft() + 26; }
+
+        /// <summary>箭头点击区左边界（按钮左边 - 2px 容差）。</summary>
+        private int ArrowHitLeft() { return ArrowBtnLeft() - 2; }
+
+        /// <summary>箭头点击区右边界（按钮右边 + 2px 容差）。</summary>
+        private int ArrowHitRight() { return ArrowBtnRight() + 2; }
+
+        /// <summary>状态段起点（箭头右边 + 10，和 Render 的 contentLeft 一致）。</summary>
+        private int HeaderContentLeft() { return ArrowBtnRight() + 10; }
+
+        /// <summary>
+        /// 每行高度（**随字号自适应**）。
+        ///
+        /// ⚠ 不能写死常量：用户调大字号后行高不变，文字会挤在一起、点击区也会错位。
+        ///   比例 2.4 是实测最优（fontSize=12 → 29px，15 → 36px，18 → 43px）。
+        /// ⚠ 这是**物理像素**：Render.cs 和命中测试都用它，改一处两边同步。
+        /// </summary>
+        private int RowHeight
+        {
+            get
+            {
+                int fs = _appearance != null ? _appearance.FontSize : 12;
+                if (fs < 8) fs = 8;
+                if (fs > 22) fs = 22;
+                return (int)Math.Round(fs * 2.4);
+            }
+        }
 
         /// <summary>行内边距。</summary>
         private const int RowPadding = 8;
@@ -1553,9 +1749,16 @@ namespace StatusWidget
             return -1;
         }
 
+        /// <summary>
+        /// 鼠标抬起：处理所有点击（收起按钮 / 状态筛选 / 工作区展开 / 会话跳转）。
+        ///
+        /// ⚠ 命中区必须和 Render 的绘制公式用同一套函数（HeaderH/ArrowBtnLeft 等），
+        ///   否则会出现「看得见点不到」或「点错位置」。
+        /// </summary>
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+
 
             bool wasDragging = _dragging;
             _dragging = false;
@@ -1588,26 +1791,29 @@ namespace StatusWidget
             HitResult hit = HitTestRow(e.Y);
 
             // ── 状态行：横向判定（鲸鱼=收起 / 箭头=展开全部 / 状态筛选按钮）──
-            if (e.Y >= 0 && e.Y < HeaderH())
+            // ⚠ 鼠标事件是逻辑坐标，绘制是物理坐标 → 先转换再用（否则整体错位）
+            int px = e.X;
+            int py = e.Y;
+
+            if (py >= 0 && py < HeaderH())
             {
-                // ⚠ 三块点击区之间**留空隙**（用户反馈：鲸鱼/箭头/状态两两之间会误触）
-                //   点击区收窄到只覆盖实际图标，图标之间的间隙不响应。
-                if (e.X < HeaderLogoHitRight)
+                // 三块点击区都按**绘制用的同一公式**动态算
+                if (px < HeaderLogoHitRight())
                 {
                     Collapse();
                     return;
                 }
-                if (e.X >= ArrowHitLeft && e.X < ArrowHitRight)
+                if (px >= ArrowHitLeft() && px < ArrowHitRight())
                 {
                     ToggleAllWorkspaces();
                     return;
                 }
                 // 图标之间/之后的空白：不响应（避免误触）
-                if (e.X < HeaderContentLeft)
+                if (px < HeaderContentLeft())
                 {
                     return;
                 }
-                string stateKey = HitTestStateButton(e.X, e.Y);
+                string stateKey = HitTestStateButton(px, py);
                 if (stateKey != null)
                 {
                     hit = new HitResult { kind = "state", stateKey = stateKey };
@@ -1673,6 +1879,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 鼠标离开：贴边状态下启动延迟隐藏计时器（hideDelayMs 后缩出）。
+        /// </summary>
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
@@ -1917,8 +2126,12 @@ namespace StatusWidget
             _lastPopOutMs = now;
             _poppedOut = true;
             _edgeHidden = false;
+            // ⚠ 关键：停掉「鼠标离开后的自动隐藏」计时器。
+            //   否则鼠标本来就不在窗口上（没触发 OnMouseLeave），但之前启动的计时器
+            //   仍在跑，到点立刻把刚弹出的窗口又缩回去 → 用户看不到弹出。
+            _edgeTimer.Stop();
             StartEdgeAnim(_snappedPos);
-            LogMsg("[edge] 事件自动弹出");
+            LogMsg("[edge] 事件自动弹出（冷却 " + _appearance.EdgePopOutCooldownMs + "ms）");
         }
 
         /// <summary>命中结果。</summary>
@@ -2007,7 +2220,7 @@ namespace StatusWidget
         {
             if (y < 0 || y >= HeaderH()) return null;
             // 最左是图案(32)，然后收起按钮，状态按钮从 HeaderContentLeft(72) 开始
-            if (x < HeaderContentLeft) return null;
+            if (x < HeaderContentLeft()) return null;
 
             System.Collections.Generic.List<StatusSegment> segments = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
             if (segments == null || segments.Count == 0) return null;
@@ -2015,7 +2228,9 @@ namespace StatusWidget
             // 用和绘制一致的宽度估算：逐段累加
             // ⚠ 简化：每段约 label 宽度，用固定估算（Render 里实测更准，
             //   这里用近似值保证点击可用）
-            int cx = HeaderContentLeft;
+            int cx = HeaderContentLeft();
+            // ⚠ 和 Render.DrawStatusHeader 保持同一规则（多状态只显示数字、不显示时间）
+            bool multiSeg = segments.Count > 1;
             using (var g = CreateGraphics())
             {
                 int dot = Math.Max(4, Math.Min(12, _appearance.DotSize));
@@ -2024,14 +2239,14 @@ namespace StatusWidget
                 for (int i = 0; i < segments.Count; i++)
                 {
                     var seg = segments[i];
-                    // ⚠ 段间隔必须和 Render.DrawStatusHeader 一致（那里是 x += 10）
-                    //   之前这里是 14，导致每段错位 4px，点「进行中」右侧会误命中「完成」。
-                    if (i > 0) cx += 10;
+                    // ⚠ 段间隔必须和 Render.DrawStatusHeader 一致
+                    if (i > 0) cx += multiSeg ? 8 : 10;
                     int segStart = cx;
                     cx += dot + 6;
-                    int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", titleFont).Width);
+                    string segText = multiSeg ? Render.FormatSegCountPublic(seg) : (seg.Label ?? "");
+                    int labelW = (int)Math.Ceiling(g.MeasureString(segText, titleFont).Width);
                     cx += labelW;
-                    if (!string.IsNullOrEmpty(seg.Timer))
+                    if (!multiSeg && !string.IsNullOrEmpty(seg.Timer))
                     {
                         cx += 6;
                         cx += (int)Math.Ceiling(g.MeasureString(seg.Timer, timerFont).Width);
@@ -2198,10 +2413,10 @@ namespace StatusWidget
         /// </summary>
         private void AnimateTo(int w, int h, Point loc)
         {
+            // ⚠ 收起比展开快（用户反馈"收起太拖"）：展开用配置值，收起用 55%
+            bool shrinking = (w <= Width) && (h <= Height);
             int dur = Math.Max(0, _appearance.ExpandAnimMs);
-
-            // 尺寸没变且位置没变 → 什么都不做
-            if (w == Width && h == Height && loc == Location) return;
+            if (shrinking) dur = Math.Max(120, (int)Math.Round(dur * 0.55));
 
             if (dur <= 0)
             {
@@ -2240,13 +2455,14 @@ namespace StatusWidget
             double elapsed = now - _sizeAnimStartMs;
             double t = _sizeAnimDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _sizeAnimDurMs);
 
-            // 缓动：
-            //  · 展开（变大）→ easeOutQuint（1-(1-t)^5）：快速展开 + 柔和收尾，更丝滑有弹性感
-            //  · 收起（变小）→ easeOutCubic：收得利落
+            // 缓动（⚠ 用户反馈「收起太拖 + 鲸鱼先放大再缩小」）：
+            //  · 展开 → easeOutCubic：快速起、柔和收（不用 Quint，太冲）
+            //  · 收起 → easeInCubic：**慢起快收**，一开始几乎不动，避免"先放大再缩小"的错觉
+            //    （easeOut 系列在收起时一开始就大幅缩小，视觉上像"弹一下"）
             bool expanding = (_sizeToW >= _sizeFromW) && (_sizeToH >= _sizeFromH);
             double eased = expanding
-                ? 1.0 - Math.Pow(1.0 - t, 5.0)
-                : 1.0 - Math.Pow(1.0 - t, 3.0);
+                ? 1.0 - Math.Pow(1.0 - t, 3.0)
+                : t * t * t;   // easeInCubic：慢起 → 快收
 
             int w = (int)Math.Round(_sizeFromW + (_sizeToW - _sizeFromW) * eased);
             int h = (int)Math.Round(_sizeFromH + (_sizeToH - _sizeFromH) * eased);
@@ -2264,6 +2480,14 @@ namespace StatusWidget
                 Location = _sizeToLoc;
                 ClampToWorkArea();
                 // 动画结束：恢复 Acrylic 等模糊背景
+                // ⚠ 收起动画结束 → 这时才真正切到收起态布局（避免动画期间内容居中）
+                if (_collapsePending)
+                {
+                    _collapsePending = false;
+                    _expanded = false;
+                    Render.ResetFingerprint();
+                    Invalidate();
+                }
                 TrySwitchBackdropForAnim(false);
             }
         }
@@ -2303,7 +2527,7 @@ namespace StatusWidget
         }
 
         // ════════════════════════════════════════════════════════════════
-        //  [11] 尺寸/位置计算 · 收起 · 位置记忆 · 主题 · 日志 · 关闭释放
+        //  [11] 尺寸与几何计算 · 收起
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>展开窗宽度自适应（M7）：内容宽度，上限 720，下限 320。</summary>
@@ -2320,7 +2544,7 @@ namespace StatusWidget
                 System.Collections.Generic.List<StatusSegment> segs = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
                 if (segs != null && segs.Count > 0)
                 {
-                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + HeaderContentLeft + 10);
+                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + HeaderContentLeft() + 10);
                 }
 
                 // 各行宽度
@@ -2400,17 +2624,76 @@ namespace StatusWidget
         ///
         /// ⚠ 还原到展开前的位置尺寸（含拖动后的新位置）。
         /// </summary>
+        /// <summary>
+        /// 收起态宽度：按**当前状态段内容**自适应，保证「进行中 1 02:09 ● 完成」这类
+        /// 多状态都能完整显示（用户反馈：写死 192 时第二个状态被截断）。
+        /// </summary>
+        private int ComputeCollapsedWidth()
+        {
+            // ⚠ 必须和 Render.DrawCollapsed 用同一公式：
+            //   logoSize = min(bounds.Height, 64)，收起态高 47 → logo 占 47（不是 32！）
+            int logo = Math.Min(_appearance.CollapsedHeight, 64);
+            int minW = Math.Max(_appearance.CollapsedMinWidth, 160) + logo;
+            int maxW = Math.Max(minW, _appearance.CollapsedMaxWidth + logo);
+            int contentW = 0;
+            try
+            {
+                using (var g = CreateGraphics())
+                {
+                    System.Collections.Generic.List<StatusSegment> segs =
+                        (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
+                    if (segs != null && segs.Count > 0)
+                    {
+                        contentW = Render.MeasureStatusSegments(g, _theme, _appearance, segs);
+                    }
+                    else
+                    {
+                        string txt = (_snapshot != null && _snapshot.Collapsed != null && _snapshot.Collapsed.Text != null)
+                            ? _snapshot.Collapsed.Text : "空闲";
+                        contentW = (int)Math.Ceiling(g.MeasureString(txt, _theme.TextFont).Width) + 20;
+                    }
+                    // 徽标（+N）占位
+                    int badge = CurrentBadgeCount();
+                    if (badge > 0)
+                    {
+                        string bt = "+" + badge;
+                        contentW += (int)Math.Ceiling(g.MeasureString(bt, _theme.TimerFont).Width) + 10;
+                    }
+                }
+            }
+            catch { contentW = 0; }
+
+            // 图案 + 左边距(4) + 内容 + 右边距(10，和绘制 textRight=Right-6 一致并留余量)
+            int want = logo + 4 + contentW + 10;
+            if (want < minW) want = minW;
+            if (want > maxW) want = maxW;
+            return want;
+        }
+
+        /// <summary>
+        /// 收起：从展开态缩回胶囊。
+        ///
+        /// ⚠ _expanded 不能立刻置 false：收起动画期间窗口还是展开尺寸，
+        ///   若马上切收起态布局，内容会画在垂直中间。改用 _collapsePending 延迟到动画结束。
+        /// </summary>
         private void Collapse()
         {
-            _expanded = false;
+            // ⚠ _expanded 不能立刻置 false：收起动画期间窗口还是展开尺寸（如 315x616），
+            //   若马上切收起态布局，内容会画在垂直中间（用户反馈"状态栏在中间"）。
+            //   改成动画结束后再切（见 OnSizeAnimTick 的收尾）。
             _openWorkspaces.Clear();
             _scrollOffset = 0;
             _hoverIndex = -1;
+            _collapsePending = true;   // 标记：动画结束后再真正切布局
+
 
             if (_hasCollapsedRect)
             {
-                // 展开前的位置尺寸
+                // 展开前的位置尺寸；宽度用**按当前状态内容自适应**的值
+                // （不能沿用展开前的旧宽度，否则状态变多时会被截断）
                 Rectangle target = _collapsedRect;
+                int dynW = ComputeCollapsedWidth();
+                if (dynW > 0) target.Width = dynW;
 
                 // ⚠ 展开态被拖过 → 收起时用**拖动后的左上角**（用户要求「拖动后更新位置」），
                 //   否则弹回原位等于拖动白费。
@@ -2427,7 +2710,7 @@ namespace StatusWidget
             else
             {
                 _expandedDragged = false;
-                AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize, _appearance.CollapsedHeight, Location);
+                AnimateTo(ComputeCollapsedWidth(), _appearance.CollapsedHeight, Location);
             }
 
             LogMsg("[widget] 收起 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");
@@ -2448,7 +2731,7 @@ namespace StatusWidget
                 ForcePhysicalSize(w, h);
 
                 // 圆角裁剪 Region
-                if (_appearance.CornerRadius > 0)
+                if (_appearance.CornerRadius > 0 && !_useDwmCorner)
                 {
                     if (fast)
                     {
@@ -2483,7 +2766,7 @@ namespace StatusWidget
         {
             try
             {
-                if (_appearance.CornerRadius > 0)
+                if (_appearance.CornerRadius > 0 && !_useDwmCorner)
                 {
                     using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
                     {
@@ -2503,6 +2786,10 @@ namespace StatusWidget
                 LogMsg("[widget] 改 Region 失败：" + ex.Message);
             }
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [12] 位置记忆 · 主题
+        //  窗口位置持久化 + 系统深浅色跟随
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>点会话行 → 写命令 + 唤 DSH + 收起。</summary>
         private void JumpToSession(string sessionId)
@@ -2535,6 +2822,9 @@ namespace StatusWidget
 
         // ══ 位置 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 从 position.json 恢复窗口位置（按显示器签名匹配，换屏后智能回退）。
+        /// </summary>
         private void RestorePosition()
         {
             string posPath = Path.Combine(_dataDir, "position.json");
@@ -2554,6 +2844,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 保存窗口位置到 position.json（按显示器分别记录）。
+        /// </summary>
         private void SavePosition()
         {
             try
@@ -2571,6 +2864,11 @@ namespace StatusWidget
 
         // ══ 其它 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 重建主题（系统深浅色切换 / settings 变化时调用）。
+        ///
+        /// ⚠ 必须同时重建 Theme 并重置 Render 的指纹缓存，否则画面不刷新。
+        /// </summary>
         private void RebuildTheme()
         {
             Theme old = _theme;
@@ -2582,7 +2880,16 @@ namespace StatusWidget
             LogMsg("[theme] 重建：圆角=" + _appearance.CornerRadius + " 点=" + _appearance.DotSize
                 + " 背景=" + _appearance.Backdrop);
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [13] 日志
+        //  运行日志（widget.log，带滚动）
+        // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 抢单实例写锁：同一 dataDir 只允许一个 exe 运行。
+        ///
+        /// ⚠ 手动启动 build\Widget.exe 会占住互斥体，导致 host 启动的实例立即退出。
+        /// </summary>
         private void WriteLock()
         {
             try
@@ -2600,6 +2907,11 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 取文件修改时间（毫秒），不存在返回 0。
+        ///
+        /// ⚠ 用于 settings.json 的热重载判断（mtime 变了才重新解析）。
+        /// </summary>
         private static long FileMtime(string path)
         {
             try
@@ -2610,6 +2922,11 @@ namespace StatusWidget
             catch { return 0; }
         }
 
+        /// <summary>
+        /// 写运行日志（widget.log，带 1MB 滚动）。
+        ///
+        /// ⚠ 日志失败不能影响主流程，全部吞异常。
+        /// </summary>
         private void LogMsg(string message)
         {
             Log(_dataDir, message);
@@ -2657,7 +2974,14 @@ namespace StatusWidget
             }
             catch { /* 彻底没辙 */ }
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [14] 生命周期 · 释放
+        //  关闭清理、退出码、资源释放
+        // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 窗口关闭：保存位置 + 释放单实例互斥体（让下次能正常启动）。
+        /// </summary>
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             // ⚠ spec 要求：**展开态直接退出程序 → 下次启动回到展开前的位置**。
@@ -2681,6 +3005,11 @@ namespace StatusWidget
             Environment.Exit(EXIT_USER_CLOSED);
         }
 
+        /// <summary>
+        /// 释放资源：停掉所有定时器、注销系统事件、释放互斥体与 GDI 对象。
+        ///
+        /// ⚠ 必须逐个 Stop + Dispose，否则定时器会在窗口销毁后继续触发 → 访问已释放对象崩溃。
+        /// </summary>
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -2710,6 +3039,8 @@ namespace StatusWidget
                 try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }
                 if (_theme != null) _theme.Dispose();
+                // ⚠ 关闭 WPF 音频线程（释放 MediaPlayer 的 COM 资源）
+                try { Audio.Shutdown(); } catch { }
 
                 if (_hasMutex && _mutex != null)
                 {

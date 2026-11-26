@@ -1,6 +1,8 @@
 // @impl v1-full
-// @fill 完整实现（数据模型 + JSON 解析）
+// @fill 数据模型 + snapshot.json 解析（host 写、exe 读的契约层）
 // @why  v1 核心：界面读 snapshot.json 的模型层
+//
+// ⚠ snapshot 结构变更时必须同步改 ReadSnapshot()，并更新 tests/core.schema.test.mjs
 
 using System;
 using System.Collections;
@@ -24,7 +26,6 @@ namespace StatusWidget
         public string BlockedKind;
         public long? BlockedSince;
 
-
         public bool IsBlocked { get { return State == "blocked"; } }
         public bool IsRunning { get { return State == "running"; } }
         public bool IsDone { get { return State == "done"; } }
@@ -44,6 +45,9 @@ namespace StatusWidget
 
         /// <summary>颜色键（决定圆点颜色）</summary>
         public string ColorKey = "idle";
+
+        /// <summary>该状态的数量（多状态并存时收起态只显示数字，如「2」）。</summary>
+        public int Count = 0;
     }
 
     /// <summary>收起态文案（宿主算好的，界面直接显示）。</summary>
@@ -94,7 +98,7 @@ namespace StatusWidget
         public int ExpandedMaxRows = 5;
         /// <summary>展开/收起尺寸动画时长（毫秒，0=瞬间）</summary>
         public int ExpandAnimMs = 200;
-        public int FontSize = 12;
+        public int FontSize = 15;
         public int CornerRadius = 16;
         public int DotSize = 6;
         public string Backdrop = "acrylic";
@@ -103,6 +107,7 @@ namespace StatusWidget
         public int FlashTimes = 10;
         public int FlashOnMs = 500;
         public int FlashOffMs = 500;
+        /// <summary>闪烁缩放（⚠ 已废弃：改用连续正弦脉冲，此字段保留仅为兼容旧配置）。</summary>
         public double FlashScale = 1.04;
         public bool SoundEnabled = true;
         public int PollMs = 500;
@@ -233,6 +238,8 @@ namespace StatusWidget
                                 seg.Label = GetString(sd, "label", "");
                                 seg.Timer = GetString(sd, "timer", null);
                                 seg.ColorKey = GetString(sd, "colorKey", seg.Key);
+                                seg.Count = GetInt(sd, "count", 0);
+                                if (seg.Count <= 0) seg.Count = ExtractTrailingNumber(seg.Label);
                                 if (seg.Label != "") snap.Collapsed.Segments.Add(seg);
                             }
                         }
@@ -257,7 +264,6 @@ namespace StatusWidget
                             view.StartedAt = GetNullableLong(d, "startedAt");
                             view.LastTurnMs = GetNullableLong(d, "lastTurnMs");
                             view.Truncated = GetBool(d, "truncated", false);
-
 
                             Dictionary<string, object> ws = GetDict(d, "workspace");
                             if (ws != null) view.WorkspaceName = GetString(ws, "name", null);
@@ -424,8 +430,21 @@ namespace StatusWidget
             return v as Dictionary<string, object>;
         }
 
-        private static int GetInt(Dictionary<string, object> d, string name, int fallback)
+        /// <summary>从「完成 2」这类 label 末尾抽数字（兜底，宿主没给 count 时用）。</summary>
+        private static int ExtractTrailingNumber(string label)
         {
+            if (string.IsNullOrEmpty(label)) return 0;
+            int end = label.Length - 1;
+            while (end >= 0 && !char.IsDigit(label[end])) end--;
+            if (end < 0) return 0;
+            int start = end;
+            while (start - 1 >= 0 && char.IsDigit(label[start - 1])) start--;
+            int v;
+            if (int.TryParse(label.Substring(start, end - start + 1), out v)) return v;
+            return 0;
+        }
+
+        private static int GetInt(Dictionary<string, object> d, string name, int fallback)        {
             object v;
             if (d == null || !d.TryGetValue(name, out v) || v == null) return fallback;
             try

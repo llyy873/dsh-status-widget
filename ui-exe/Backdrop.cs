@@ -21,6 +21,10 @@ namespace StatusWidget
         private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        /// <summary>窗口边框颜色（Win11 22000+）。设 DWMWA_COLOR_NONE 可去掉系统画的边框。</summary>
+        private const int DWMWA_BORDER_COLOR = 34;
+        /// <summary>DWMWA_COLOR_NONE：让 DWM 不画边框（"只有一条框"的关键）。</summary>
+        private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 
         private const int DWMSBT_AUTO = 0;
         private const int DWMSBT_NONE = 1;
@@ -110,6 +114,35 @@ namespace StatusWidget
             {
                 InvokeIf(logger, "[backdrop] DWM 圆角异常：" + ex.Message + "，回退 GraphicsPath");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 去掉 DWM 系统边框（让胶囊只有**一条**自绘的框）。
+        ///
+        /// ⚠ 为什么需要：Win11 的 DWM 会给窗口画一层自己的边框 + 阴影，
+        ///   叠在 GraphicsPath 圆角裁剪上就是「好几层框」，看着脏。
+        ///   设 DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE 让 DWM 不画边框。
+        /// ⚠ 需要 Win11 build 22000+；老系统该属性会失败，忽略即可（不影响功能）。
+        /// </summary>
+        public static void RemoveSystemBorder(IntPtr hwnd, Action<string> logger)
+        {
+            try
+            {
+                int none = DWMWA_COLOR_NONE;
+                int hr = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref none, sizeof(int));
+                if (hr == 0)
+                {
+                    InvokeIf(logger, "[backdrop] DWM 系统边框已去掉（只留自绘一条）");
+                }
+                else
+                {
+                    InvokeIf(logger, "[backdrop] DWM 去边框失败（" + hr + "），保留系统边框");
+                }
+            }
+            catch (Exception ex)
+            {
+                InvokeIf(logger, "[backdrop] DWM 去边框异常：" + ex.Message);
             }
         }
 

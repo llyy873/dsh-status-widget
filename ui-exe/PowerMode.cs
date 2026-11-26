@@ -1,5 +1,5 @@
 // @impl v1-full
-// @fill 五种模式判定（spec §13）+ 2 秒去抖
+// @fill 五种模式判定（spec §13）+ game 模式 1.5 秒去抖（防截图等瞬时全屏误判）
 // @why  **执行方是 exe**（静音/隐藏窗口都在 exe 侧），所以检测也必须在 exe。
 //       宿主侧的 powermode.js 是纯函数接口，不参与运行时判定。
 
@@ -106,6 +106,7 @@ namespace StatusWidget
         /// </summary>
         private static readonly HashSet<string> NeverGameNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            // 自有/开发工具
             "DeepSeek Harness",
             "msedgewebview2",
             "Widget",
@@ -113,6 +114,26 @@ namespace StatusWidget
             "devenv",
             "WindowsTerminal",
             "explorer",
+
+            // 截图/录屏工具（用户反馈：QQ 截图时胶囊会消失 5 秒）
+            // 这些工具会短暂全屏，被误判成 game 导致胶囊隐藏，必须排除。
+            "QQ",
+            "QQLive",
+            "QQMusic",
+            "WeChat",
+            "Weixin",
+            "Snipaste",
+            "SnippingTool",
+            "ScreenClippingHost",
+            "PixPin",
+            "FastStoneCapture",
+            "ShareX",
+            "obs64",
+            "obs32",
+
+            // 输入法/覆盖层（会短暂抢前台）
+            "TextInputHost",
+            "ctfmon",
         };
 
         /// <summary>前台窗口信息</summary>
@@ -237,6 +258,7 @@ namespace StatusWidget
             return Make(result, Normal, "normal");
         }
 
+        /// <summary>构造判定结果（统一设置 Mode + Reason）。</summary>
         private static Probe Make(Probe p, string mode, string reason)
         {
             p.Mode = mode;

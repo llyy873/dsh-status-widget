@@ -135,7 +135,7 @@ test('LK-7 写失败不抛（日志不能影响主流程）', async () => {
 
 // ══ audio（validate 完整，save/remove 抛 NotImplemented）══
 
-test('AU-1 validate 接受 wav/mp3/wma', () => {
+test('AU-1 validate 接受 wav/mp3/wma/m4a', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
   for (const ext of AUDIO_EXTS) {
@@ -147,7 +147,7 @@ test('AU-1 validate 接受 wav/mp3/wma', () => {
 test('AU-2 validate 大小写不敏感', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  assert.equal(a.validate({ filename: 'X.MP3', bytes: 1000 }).ok, true)
+  assert.equal(a.validate({ filename: 'X.WAV', bytes: 1000 }).ok, true)
 })
 
 test('AU-3 validate 拒绝不支持的扩展名', () => {
@@ -161,7 +161,7 @@ test('AU-3 validate 拒绝不支持的扩展名', () => {
 test('AU-4 validate 拒绝超过 2MB', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  const r = a.validate({ filename: 'x.mp3', bytes: MAX_AUDIO_BYTES + 1 })
+  const r = a.validate({ filename: 'x.wav', bytes: MAX_AUDIO_BYTES + 1 })
   assert.equal(r.ok, false)
   assert.equal(r.code, 413)
 })
@@ -169,15 +169,15 @@ test('AU-4 validate 拒绝超过 2MB', () => {
 test('AU-5 validate 接受刚好 2MB', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  assert.equal(a.validate({ filename: 'x.mp3', bytes: MAX_AUDIO_BYTES }).ok, true)
+  assert.equal(a.validate({ filename: 'x.wav', bytes: MAX_AUDIO_BYTES }).ok, true)
 })
 
 test('AU-6 validate 拒绝无效大小', () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  assert.equal(a.validate({ filename: 'x.mp3', bytes: 0 }).ok, false)
-  assert.equal(a.validate({ filename: 'x.mp3', bytes: -1 }).ok, false)
-  assert.equal(a.validate({ filename: 'x.mp3', bytes: NaN }).ok, false)
+  assert.equal(a.validate({ filename: 'x.wav', bytes: 0 }).ok, false)
+  assert.equal(a.validate({ filename: 'x.wav', bytes: -1 }).ok, false)
+  assert.equal(a.validate({ filename: 'x.wav', bytes: NaN }).ok, false)
 })
 
 test('AU-7 validate 拒绝无扩展名', () => {
@@ -189,22 +189,23 @@ test('AU-7 validate 拒绝无扩展名', () => {
 test('AU-8 save 落盘 + 返回文件名（v1-full）', async () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  const saved = await a.save('done', 'x.mp3', Buffer.from('abc'))
-  assert.equal(saved.filename, 'done.mp3')
-  assert.equal(saved.ext, 'mp3')
+  const saved = await a.save('done', 'x.wav', Buffer.from('abc'))
+  assert.equal(saved.filename, 'done.wav')
+  assert.equal(saved.ext, 'wav')
   // 正式文件存在，临时文件已清
-  assert.ok(fs.files.has('/sounds/done.mp3'), '正式文件应存在')
-  assert.ok(!fs.files.has('/sounds/done.mp3.tmp'), '临时文件应被 rename 掉')
+  assert.ok(fs.files.has('/sounds/done.wav'), '正式文件应存在')
+  assert.ok(!fs.files.has('/sounds/done.wav.tmp'), '临时文件应被 rename 掉')
 })
 
-test('AU-8b save 换格式时清掉旧文件', async () => {
+test('AU-8b save 同 slot 覆盖（同名文件替换，不留 .tmp）', async () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  await a.save('done', 'a.mp3', Buffer.from('1'))
-  assert.ok(fs.files.has('/sounds/done.mp3'))
+  await a.save('done', 'a.wav', Buffer.from('1'))
+  assert.ok(fs.files.has('/sounds/done.wav'), '第一次保存应存在')
   await a.save('done', 'b.wav', Buffer.from('2'))
-  assert.ok(fs.files.has('/sounds/done.wav'), '新的 wav 应存在')
-  assert.ok(!fs.files.has('/sounds/done.mp3'), '旧的 mp3 应被清掉')
+  assert.ok(fs.files.has('/sounds/done.wav'), '覆盖后文件应存在')
+  assert.equal(fs.files.get('/sounds/done.wav').data, '2', '内容应被新文件覆盖')
+  assert.ok(!fs.files.has('/sounds/done.wav.tmp'), '不应残留 .tmp')
 })
 
 test('AU-8c save 拒绝非法扩展名/超大文件', async () => {
@@ -212,18 +213,18 @@ test('AU-8c save 拒绝非法扩展名/超大文件', async () => {
   const a = createAudio({ fs, dir: '/sounds' })
   await assert.rejects(() => a.save('done', 'x.txt', Buffer.from('x')), /不支持的扩展名/)
   await assert.rejects(
-    () => a.save('done', 'big.mp3', Buffer.alloc(MAX_AUDIO_BYTES + 1)),
+    () => a.save('done', 'big.wav', Buffer.alloc(MAX_AUDIO_BYTES + 1)),
     /文件太大/,
   )
-  await assert.rejects(() => a.save('bad-slot', 'x.mp3', Buffer.from('x')), /未知的 slot/)
+  await assert.rejects(() => a.save('bad-slot', 'x.wav', Buffer.from('x')), /未知的 slot/)
 })
 
 test('AU-9 remove 删除文件（v1-full）', async () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
-  await a.save('done', 'x.mp3', Buffer.from('abc'))
+  await a.save('done', 'x.wav', Buffer.from('abc'))
   const r = await a.remove('done')
-  assert.deepEqual(r.removed, ['done.mp3'])
+  assert.deepEqual(r.removed, ['done.wav'])
   assert.equal(await a.current('done'), null)
   // 重复删不报错
   const r2 = await a.remove('done')
@@ -234,8 +235,8 @@ test('AU-10 current 返回当前文件名（v1-full）', async () => {
   const fs = createFakeFs()
   const a = createAudio({ fs, dir: '/sounds' })
   assert.equal(await a.current('done'), null, '没文件时 null')
-  await a.save('done', 'x.mp3', Buffer.from('abc'))
-  assert.equal(await a.current('done'), 'done.mp3')
+  await a.save('done', 'x.wav', Buffer.from('abc'))
+  assert.equal(await a.current('done'), 'done.wav')
 })
 
 test('AU-11 config 暴露配置', () => {

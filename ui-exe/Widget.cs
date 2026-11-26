@@ -2302,10 +2302,10 @@ namespace StatusWidget
         /// </summary>
         private void AnimateTo(int w, int h, Point loc)
         {
+            // ⚠ 收起比展开快（用户反馈"收起太拖"）：展开用配置值，收起用 55%
+            bool shrinking = (w <= Width) && (h <= Height);
             int dur = Math.Max(0, _appearance.ExpandAnimMs);
-
-            // 尺寸没变且位置没变 → 什么都不做
-            if (w == Width && h == Height && loc == Location) return;
+            if (shrinking) dur = Math.Max(120, (int)Math.Round(dur * 0.55));
 
             if (dur <= 0)
             {
@@ -2344,13 +2344,14 @@ namespace StatusWidget
             double elapsed = now - _sizeAnimStartMs;
             double t = _sizeAnimDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _sizeAnimDurMs);
 
-            // 缓动：
-            //  · 展开（变大）→ easeOutQuint（1-(1-t)^5）：快速展开 + 柔和收尾，更丝滑有弹性感
-            //  · 收起（变小）→ easeOutCubic：收得利落
+            // 缓动（⚠ 用户反馈「收起太拖 + 鲸鱼先放大再缩小」）：
+            //  · 展开 → easeOutCubic：快速起、柔和收（不用 Quint，太冲）
+            //  · 收起 → easeInCubic：**慢起快收**，一开始几乎不动，避免"先放大再缩小"的错觉
+            //    （easeOut 系列在收起时一开始就大幅缩小，视觉上像"弹一下"）
             bool expanding = (_sizeToW >= _sizeFromW) && (_sizeToH >= _sizeFromH);
             double eased = expanding
-                ? 1.0 - Math.Pow(1.0 - t, 5.0)
-                : 1.0 - Math.Pow(1.0 - t, 3.0);
+                ? 1.0 - Math.Pow(1.0 - t, 3.0)
+                : t * t * t;   // easeInCubic：慢起 → 快收
 
             int w = (int)Math.Round(_sizeFromW + (_sizeToW - _sizeFromW) * eased);
             int h = (int)Math.Round(_sizeFromH + (_sizeToH - _sizeFromH) * eased);

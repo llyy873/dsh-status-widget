@@ -209,11 +209,17 @@ namespace StatusWidget
             //   这样圆角边缘只有 DWM 一层，不会出现「自绘圆角填充 vs 窗口底色」的抗锯齿细边。
             g.FillRectangle(theme.BackgroundBrush, bounds);
             // ── DSH 鲸鱼图案（翻转动画：从左滑到右）──
-            int logoSize = Math.Min(bounds.Height, 64);
+            // ⚠ 鲸鱼尺寸用**配置的收起态高度**，不跟动画中的 bounds.Height：
+            //   否则收起动画里窗口从 147 缩到 38，logoSize 从 min(147,64)=64 变到 38，
+            //   视觉上就是「鲸鱼先放大再缩小」（用户反馈）。
+            int logoSize = Math.Min(Math.Min(a.CollapsedHeight, bounds.Height), 64);
+            if (logoSize < 8) logoSize = Math.Min(bounds.Height, 64);
             int logoLeftX = bounds.X;
             int logoRightX = bounds.Right - logoSize;
             int logoX = (int)Math.Round(logoLeftX + (logoRightX - logoLeftX) * t);
-            Rectangle logoRect = new Rectangle(logoX, bounds.Y, logoSize, bounds.Height);
+            // ⚠ 绘制高度也用 logoSize（不是 bounds.Height），保证鲸鱼尺寸恒定
+            int logoY = bounds.Y + (bounds.Height - logoSize) / 2;
+            Rectangle logoRect = new Rectangle(logoX, logoY, logoSize, logoSize);
             // 翻转中途淡化：t=0/1 时 alpha=1，t=0.5 时 0.4（减少和文字硬重叠）
             float logoAlpha = 0.4f + 0.6f * (float)Math.Abs(2.0 * t - 1.0);
             DrawLogo(g, logoRect, theme, logoAlpha, logoColor);

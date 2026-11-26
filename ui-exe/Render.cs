@@ -327,7 +327,7 @@ namespace StatusWidget
         /// </summary>
         public static void DrawExpanded(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
             int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter,
-            int badgeCount = 0, HashSet<string> recentlyDoneIds = null, bool flashOn = false)
+            int badgeCount = 0, HashSet<string> recentlyDoneIds = null, bool flashOn = false, int headerHeight = 0)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -340,7 +340,8 @@ namespace StatusWidget
             }
 
             // ── 顶部状态行（和收起态一样的多状态并行显示）──
-            int headerH = StatusHeaderHeight;
+            // headerH：优先用外部传入的「收起态物理客户高」，视觉上和胶囊等高；否则回退常量
+            int headerH = headerHeight > 0 ? headerHeight : StatusHeaderHeight;
             Rectangle headerRect = new Rectangle(bounds.X, bounds.Y, bounds.Width, headerH);
             // 是否全部工作区展开（决定箭头方向：⌃ 全部展开 / ⌄ 可展开）
             bool allWsExpanded = false;

@@ -74,6 +74,8 @@ namespace StatusWidget
 
         /// <summary>展开前的位置尺寸（收起时还原）。</summary>
         private Rectangle _collapsedRect;
+        /// <summary>收起态「真实物理客户区高度」（展开态顶部状态栏要用同高，视觉才和胶囊一致）。</summary>
+        private int _collapsedPhysHeight = 0;
 
         /// <summary>是否已记过展开前的位置。</summary>
         private bool _hasCollapsedRect = false;
@@ -1258,6 +1260,8 @@ namespace StatusWidget
             {
                 bounds = new Rectangle(0, 0, Width, Height);
             }
+            // 收起态：记录真实客户高（展开态顶部状态栏用同高，视觉和胶囊一致）
+            if (!_expanded && bounds.Height > 0) _collapsedPhysHeight = bounds.Height;
 
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
@@ -1274,7 +1278,7 @@ namespace StatusWidget
             {
                 Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex,
                     _openWorkspaces, _scrollOffset, _stateFilter, CurrentBadgeCount(),
-                    _recentlyDoneIds, flashOn);
+                    _recentlyDoneIds, flashOn, _collapsedPhysHeight);
             }
             else
             {
@@ -2072,6 +2076,8 @@ namespace StatusWidget
             // 记收起前位置/尺寸（每次展开都更新，供「展开态和胶囊同宽」+ 收起还原用）
             _collapsedRect = Bounds;
             _hasCollapsedRect = true;
+            // 记收起态真实物理客户高（展开态顶部状态栏用同高，视觉和胶囊一致）
+            _collapsedPhysHeight = GetPhysicalClientRect().Height;
 
             // 默认筛选：只有需处理>0 才筛卡住，否则全部（用户确认）
             InitDefaultFilter();
@@ -2145,24 +2151,8 @@ namespace StatusWidget
             int h = Math.Min(desiredHeight, maxHeight);
 
             // 宽度：内容自适应（M7），上限 720
-            // 用户要求：展开态宽度 = 胶囊（收起态）宽度；至少能容纳状态行
-            int w;
-            if (_hasCollapsedRect && _collapsedRect.Width > 0)
-            {
-                int headerW = HeaderContentLeft + 10;
-                using (var gg = CreateGraphics())
-                {
-                    var segs0 = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
-                    if (segs0 != null && segs0.Count > 0)
-                        headerW = Render.MeasureStatusSegments(gg, _theme, _appearance, segs0) + HeaderContentLeft + 10;
-                }
-                w = Math.Max(_collapsedRect.Width, headerW);
-                if (w > 720) w = 720;
-            }
-            else
-            {
-                w = ComputeExpandedWidth(wa);
-            }
+            // 宽度自适应内容，完整显示会话标题（用户要求不截断）
+            int w = ComputeExpandedWidth(wa);
 
             // 位置：首次展开才智能定位，之后保持原地
             Point loc = reposition ? ComputeSmartLocation(w, h, wa) : Location;

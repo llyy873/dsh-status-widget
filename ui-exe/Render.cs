@@ -125,6 +125,7 @@ namespace StatusWidget
         }
 
         /// <summary>多状态时每段显示的文本：只取「数量」（如「2」），取不到就用原 label 的数字尾部。</summary>
+        public static string FormatSegCountPublic(StatusSegment seg) { return FormatSegCount(seg); }
         private static string FormatSegCount(StatusSegment seg)
         {
             if (seg.Count > 0) return seg.Count.ToString();
@@ -492,8 +493,10 @@ namespace StatusWidget
 
             // ── 状态筛选按钮（每段可点）──
             int x = contentLeft;
-            // 计时紧跟 label 流式显示
             int limitRight = bounds.Right - 10;
+
+            // ⚠ 和收起态同一规则：**多状态时只显示「点 + 数量」，不显示时间**
+            bool multiSeg = collapsed.Segments.Count > 1;
 
             using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat
@@ -507,11 +510,13 @@ namespace StatusWidget
                 {
                     StatusSegment seg = collapsed.Segments[i];
                     if (x >= limitRight) break;
-                    if (i > 0) x += 10;
+                    if (i > 0) x += multiSeg ? 8 : 10;
 
                     int segStart = x;
-                    int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", theme.TextFont).Width);
-                    int timerW = string.IsNullOrEmpty(seg.Timer) ? 0 : (6 + (int)Math.Ceiling(g.MeasureString(seg.Timer, theme.TimerFont).Width));
+                    string segText = multiSeg ? FormatSegCount(seg) : (seg.Label ?? "");
+                    int labelW = (int)Math.Ceiling(g.MeasureString(segText, theme.TextFont).Width);
+                    int timerW = (multiSeg || string.IsNullOrEmpty(seg.Timer))
+                        ? 0 : (6 + (int)Math.Ceiling(g.MeasureString(seg.Timer, theme.TimerFont).Width));
                     int segW = dot + 6 + labelW + timerW;
 
                     bool selected = stateFilter != null && stateFilter.Contains(seg.Key);
@@ -538,7 +543,7 @@ namespace StatusWidget
                     Color labelColor = selected ? theme.PrimaryTextColor : theme.SecondaryTextColor;
                     using (var lBrush = new SolidBrush(labelColor))
                     {
-                        g.DrawString(seg.Label ?? "", theme.TextFont, lBrush,
+                        g.DrawString(segText, theme.TextFont, lBrush,
                             new Rectangle(x, bounds.Y, labelW + 2, bounds.Height), format);
                     }
                     x += labelW;

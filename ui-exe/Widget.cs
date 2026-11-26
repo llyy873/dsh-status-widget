@@ -2052,6 +2052,8 @@ namespace StatusWidget
             // ⚠ 简化：每段约 label 宽度，用固定估算（Render 里实测更准，
             //   这里用近似值保证点击可用）
             int cx = HeaderContentLeft();
+            // ⚠ 和 Render.DrawStatusHeader 保持同一规则（多状态只显示数字、不显示时间）
+            bool multiSeg = segments.Count > 1;
             using (var g = CreateGraphics())
             {
                 int dot = Math.Max(4, Math.Min(12, _appearance.DotSize));
@@ -2060,14 +2062,14 @@ namespace StatusWidget
                 for (int i = 0; i < segments.Count; i++)
                 {
                     var seg = segments[i];
-                    // ⚠ 段间隔必须和 Render.DrawStatusHeader 一致（那里是 x += 10）
-                    //   之前这里是 14，导致每段错位 4px，点「进行中」右侧会误命中「完成」。
-                    if (i > 0) cx += 10;
+                    // ⚠ 段间隔必须和 Render.DrawStatusHeader 一致
+                    if (i > 0) cx += multiSeg ? 8 : 10;
                     int segStart = cx;
                     cx += dot + 6;
-                    int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", titleFont).Width);
+                    string segText = multiSeg ? Render.FormatSegCountPublic(seg) : (seg.Label ?? "");
+                    int labelW = (int)Math.Ceiling(g.MeasureString(segText, titleFont).Width);
                     cx += labelW;
-                    if (!string.IsNullOrEmpty(seg.Timer))
+                    if (!multiSeg && !string.IsNullOrEmpty(seg.Timer))
                     {
                         cx += 6;
                         cx += (int)Math.Ceiling(g.MeasureString(seg.Timer, timerFont).Width);

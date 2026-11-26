@@ -24,13 +24,14 @@ namespace StatusWidget
     /// </summary>
     public sealed class Widget : Form
 
-        // ┌────────────────────────── 分区索引 ──────────────────────────┐
-        // │ [1] 入口/数据目录      [2] Win32/DPI/物理尺寸   [3] 内存监控     │
-        // │ [4] 电源/屏幕          [5] 句柄/消息/系统事件   [6] 轮询/迁移/闪烁 │
-        // │ [7] 绘制/鼠标基础      [8] 工作区/筛选/点击   [9] 贴边/翻转/弹出  │
-        // │ [10] 命中/计数/展开收起/尺寸动画                              │
-        // │ [11] 尺寸位置/收起/位置/主题/日志/关闭                        │
-        // └──────────────────────────────────────────────────────────────┘
+        // ┌──────────────────────────── 分区索引 ────────────────────────────┐
+        // │ [1] 入口/数据目录       [2] Win32/DPI/物理尺寸   [3] 内存监控        │
+        // │ [4] 电源/屏幕           [5] 句柄/消息/系统事件   [6] 轮询/迁移/闪烁    │
+        // │ [7] 绘制/鼠标基础       [8] 工作区/筛选/点击     [9] 贴边/翻转/弹出    │
+        // │ [10] 命中/计数/展开收起/尺寸动画                                  │
+        // │ [11] 尺寸与几何计算     [12] 位置记忆/主题                        │
+        // │ [13] 日志              [14] 生命周期/释放                          │
+        // └──────────────────────────────────────────────────────────────────┘
     {
         // ── 退出码 ──
         private const int EXIT_USER_CLOSED = 7;
@@ -934,7 +935,7 @@ namespace StatusWidget
         }
 
         // ════════════════════════════════════════════════════════════════
-        //  [5] 窗口句柄 · 消息 · 系统事件
+        //  [5] 窗口句柄 · 系统事件
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>
@@ -1295,6 +1296,11 @@ namespace StatusWidget
 
         // ══ 闪烁 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 开始闪烁（总时长 = (onMs+offMs) × times，默认 3.2 秒）。
+        ///
+        /// ⚠ 鼠标停在胶囊上时不闪（用户正看着，不需要视觉提醒）；声音照常。
+        /// </summary>
         private void StartFlash()
         {
             if (!_appearance.FlashEnabled) return;
@@ -1311,6 +1317,11 @@ namespace StatusWidget
             _flashTimer.Start();
         }
 
+        /// <summary>
+        /// 闪烁帧回调（16ms / 60fps）：用正弦波算脉冲强度 0..1，驱动圆点平滑呼吸。
+        ///
+        /// ⚠ 不用布尔翻转：硬切换看起来像跳帧，用户反馈"不顺畅"。
+        /// </summary>
         private void OnFlashTick(object sender, EventArgs e)
         {
             // ⚠ 连续闪烁：正弦波算强度，每帧平滑变化（不再硬切亮/灭）
@@ -1333,6 +1344,11 @@ namespace StatusWidget
             Invalidate();
         }
 
+        /// <summary>
+        /// 更新闪烁脉冲（由 OnFlashTick 每帧调用）。
+        ///
+        /// ⚠ 当前用正弦波连续脉冲，不再是亮/灭硬切换。
+        /// </summary>
         private void UpdateFlash()
         {
             if (!_flashing) return;
@@ -1343,6 +1359,9 @@ namespace StatusWidget
             if (elapsed >= total) StopFlash();
         }
 
+        /// <summary>
+        /// 停止闪烁（脉冲清零，立即重绘回正常态）。
+        /// </summary>
         private void StopFlash()
         {
             _flashing = false;
@@ -1357,6 +1376,11 @@ namespace StatusWidget
         //  [7] 绘制驱动 · 鼠标基础事件
         // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 绘制入口：按 _expanded 分派到 Render.DrawCollapsed / DrawExpanded。
+        ///
+        /// ⚠ 只做数据准备和分派，所有绘图细节在 Render.cs（纯函数，无状态）。
+        /// </summary>
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1405,6 +1429,9 @@ namespace StatusWidget
 
         // ══ 交互 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 鼠标按下：记起点，准备拖动或点击。
+        /// </summary>
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
@@ -1455,6 +1482,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 鼠标移动：更新悬停行（hover 高亮）+ 拖动窗口 + 贴边吸附判定。
+        /// </summary>
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -1684,6 +1714,12 @@ namespace StatusWidget
             return -1;
         }
 
+        /// <summary>
+        /// 鼠标抬起：处理所有点击（收起按钮 / 状态筛选 / 工作区展开 / 会话跳转）。
+        ///
+        /// ⚠ 命中区必须和 Render 的绘制公式用同一套函数（HeaderH/ArrowBtnLeft 等），
+        ///   否则会出现「看得见点不到」或「点错位置」。
+        /// </summary>
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
@@ -1808,6 +1844,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 鼠标离开：贴边状态下启动延迟隐藏计时器（hideDelayMs 后缩出）。
+        /// </summary>
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
@@ -2453,7 +2492,7 @@ namespace StatusWidget
         }
 
         // ════════════════════════════════════════════════════════════════
-        //  [11] 尺寸/位置计算 · 收起 · 位置记忆 · 主题 · 日志 · 关闭释放
+        //  [11] 尺寸与几何计算 · 收起
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>展开窗宽度自适应（M7）：内容宽度，上限 720，下限 320。</summary>
@@ -2596,6 +2635,12 @@ namespace StatusWidget
             return want;
         }
 
+        /// <summary>
+        /// 收起：从展开态缩回胶囊。
+        ///
+        /// ⚠ _expanded 不能立刻置 false：收起动画期间窗口还是展开尺寸，
+        ///   若马上切收起态布局，内容会画在垂直中间。改用 _collapsePending 延迟到动画结束。
+        /// </summary>
         private void Collapse()
         {
             // ⚠ _expanded 不能立刻置 false：收起动画期间窗口还是展开尺寸（如 315x616），
@@ -2706,6 +2751,10 @@ namespace StatusWidget
                 LogMsg("[widget] 改 Region 失败：" + ex.Message);
             }
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [12] 位置记忆 · 主题
+        //  窗口位置持久化 + 系统深浅色跟随
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>点会话行 → 写命令 + 唤 DSH + 收起。</summary>
         private void JumpToSession(string sessionId)
@@ -2738,6 +2787,9 @@ namespace StatusWidget
 
         // ══ 位置 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 从 position.json 恢复窗口位置（按显示器签名匹配，换屏后智能回退）。
+        /// </summary>
         private void RestorePosition()
         {
             string posPath = Path.Combine(_dataDir, "position.json");
@@ -2757,6 +2809,9 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 保存窗口位置到 position.json（按显示器分别记录）。
+        /// </summary>
         private void SavePosition()
         {
             try
@@ -2774,6 +2829,11 @@ namespace StatusWidget
 
         // ══ 其它 ══════════════════════════════════════════════
 
+        /// <summary>
+        /// 重建主题（系统深浅色切换 / settings 变化时调用）。
+        ///
+        /// ⚠ 必须同时重建 Theme 并重置 Render 的指纹缓存，否则画面不刷新。
+        /// </summary>
         private void RebuildTheme()
         {
             Theme old = _theme;
@@ -2785,7 +2845,16 @@ namespace StatusWidget
             LogMsg("[theme] 重建：圆角=" + _appearance.CornerRadius + " 点=" + _appearance.DotSize
                 + " 背景=" + _appearance.Backdrop);
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [13] 日志
+        //  运行日志（widget.log，带滚动）
+        // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 抢单实例写锁：同一 dataDir 只允许一个 exe 运行。
+        ///
+        /// ⚠ 手动启动 build\Widget.exe 会占住互斥体，导致 host 启动的实例立即退出。
+        /// </summary>
         private void WriteLock()
         {
             try
@@ -2803,6 +2872,11 @@ namespace StatusWidget
             }
         }
 
+        /// <summary>
+        /// 取文件修改时间（毫秒），不存在返回 0。
+        ///
+        /// ⚠ 用于 settings.json 的热重载判断（mtime 变了才重新解析）。
+        /// </summary>
         private static long FileMtime(string path)
         {
             try
@@ -2813,6 +2887,11 @@ namespace StatusWidget
             catch { return 0; }
         }
 
+        /// <summary>
+        /// 写运行日志（widget.log，带 1MB 滚动）。
+        ///
+        /// ⚠ 日志失败不能影响主流程，全部吞异常。
+        /// </summary>
         private void LogMsg(string message)
         {
             Log(_dataDir, message);
@@ -2860,7 +2939,14 @@ namespace StatusWidget
             }
             catch { /* 彻底没辙 */ }
         }
+        // ════════════════════════════════════════════════════════════════
+        //  [14] 生命周期 · 释放
+        //  关闭清理、退出码、资源释放
+        // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 窗口关闭：保存位置 + 释放单实例互斥体（让下次能正常启动）。
+        /// </summary>
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             // ⚠ spec 要求：**展开态直接退出程序 → 下次启动回到展开前的位置**。
@@ -2884,6 +2970,11 @@ namespace StatusWidget
             Environment.Exit(EXIT_USER_CLOSED);
         }
 
+        /// <summary>
+        /// 释放资源：停掉所有定时器、注销系统事件、释放互斥体与 GDI 对象。
+        ///
+        /// ⚠ 必须逐个 Stop + Dispose，否则定时器会在窗口销毁后继续触发 → 访问已释放对象崩溃。
+        /// </summary>
         protected override void Dispose(bool disposing)
         {
             if (disposing)

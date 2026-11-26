@@ -170,6 +170,11 @@ namespace StatusWidget
             catch { }
         }
 
+        /// <summary>
+        /// 播放 [频率, 时长, 频率, 时长...] 序列（内存合成 WAV，支持音量）。
+        ///
+        /// ⚠ 这是「没有导入音频文件」时的默认提示音路径，不需要消息泵。
+        /// </summary>
         private static void PlaySequence(int[] pairs, double volume)
         {
             try
@@ -277,11 +282,13 @@ namespace StatusWidget
             return wav;
         }
 
+        /// <summary>写 ASCII 字符（WAV 头用，4 字节定长）。</summary>
         private static void WriteAscii(byte[] buf, ref int p, string s)
         {
             for (int i = 0; i < s.Length; i++) buf[p++] = (byte)s[i];
         }
 
+        /// <summary>写 32 位整数（小端，WAV 头用）。</summary>
         private static void WriteInt32(byte[] buf, ref int p, int v)
         {
             buf[p++] = (byte)(v & 0xFF);
@@ -290,6 +297,7 @@ namespace StatusWidget
             buf[p++] = (byte)((v >> 24) & 0xFF);
         }
 
+        /// <summary>写 16 位整数（小端，WAV 头用）。</summary>
         private static void WriteInt16(byte[] buf, ref int p, int v)
         {
             buf[p++] = (byte)(v & 0xFF);

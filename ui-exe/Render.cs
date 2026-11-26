@@ -20,6 +20,11 @@ namespace StatusWidget
     {
         private static string _lastFingerprint = "";
 
+        // ════════════════════════════════════════════════════════════════
+        //  [1] 指纹 · 重绘控制
+        //  Render.NeedsRepaint 指纹防重绘（性能机制 2）
+        // ════════════════════════════════════════════════════════════════
+
         /// <summary>
         /// 内容指纹变了才需要重绘。
         ///
@@ -46,6 +51,11 @@ namespace StatusWidget
         {
             _lastFingerprint = "";
         }
+
+        // ════════════════════════════════════════════════════════════════
+        //  [2] 状态段（胶囊/顶部栏共用）
+        //  状态点 + 标签 + 计时器；Draw 与 Measure 必须成对维护
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>
         /// 画多状态段（**并行显示，不合并**）。
@@ -188,6 +198,11 @@ namespace StatusWidget
             return total;
         }
 
+        // ════════════════════════════════════════════════════════════════
+        //  [3] 收起态（胶囊）
+        //  鲸鱼 + 状态段 + 徽标；翻转动画在此处理
+        // ════════════════════════════════════════════════════════════════
+
         /// <summary>
         /// 画收起态胶囊。
         /// </summary>
@@ -269,6 +284,11 @@ namespace StatusWidget
 
             if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, badgeOnRight);
         }
+
+        // ════════════════════════════════════════════════════════════════
+        //  [4] 基础图元
+        //  鲸鱼、文件夹图标、徽标 —— 被多处复用的绘制单元
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>
         /// 画 DSH 鲸鱼图案（占满给定矩形，固定深灰边框，圆角 5px）。
@@ -380,6 +400,9 @@ namespace StatusWidget
             catch { }
         }
 
+        /// <summary>
+        /// 量「+N」徽标的宽高（DrawBadge 绘制前调用，保证不重叠状态段）。
+        /// </summary>
         private static int MeasureBadge(Graphics g, Theme theme, int count)
         {
             string text = "+" + count;
@@ -417,6 +440,11 @@ namespace StatusWidget
                 g.DrawString(text, theme.TimerFont, textBrush, rect, format);
             }
         }
+
+        // ════════════════════════════════════════════════════════════════
+        //  [5] 展开态
+        //  顶部状态栏 + 手风琴列表；空状态、筛选在此分派
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>
         /// 画展开态（**手风琴式**：工作区一行，点开的会话直接在其下方展开）。
@@ -477,7 +505,7 @@ namespace StatusWidget
 
             if (snap == null || snap.Sessions.Count == 0)
             {
-                DrawEmpty(g, listRect, theme);
+                DrawEmpty(g, listRect, theme, stateFilter != null && stateFilter.Count > 0);
                 return;
             }
 
@@ -486,6 +514,11 @@ namespace StatusWidget
 
         /// <summary>展开态顶部状态行的高度。</summary>
         public const int StatusHeaderHeight = 32;
+
+        // ════════════════════════════════════════════════════════════════
+        //  [6] 展开态 · 顶部状态栏
+        //  和胶囊等高的状态行（含箭头按钮）
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>
         /// 画展开态顶部状态行。
@@ -657,20 +690,27 @@ namespace StatusWidget
         }
 
         /// <summary>画「空闲」占位。</summary>
-        private static void DrawEmpty(Graphics g, Rectangle bounds, Theme theme)
+        /// <summary>
+        /// 空列表提示（没有会话时显示）。
+        ///
+        /// ⚠ 之前只画「空闲」两个字，用户不知道是"没会话"还是"筛选没结果"（BUG-B）。
+        ///   现在区分两种情况并给明确文案。
+        /// </summary>
+        private static void DrawEmpty(Graphics g, Rectangle bounds, Theme theme, bool filtered = false)
         {
+            string text = filtered ? "没有匹配的会话" : "暂无会话";
             using (var brush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                g.DrawString("空闲", theme.TextFont, brush, bounds, format);
+                g.DrawString(text, theme.TextFont, brush, bounds, format);
             }
         }
 
-        /// <summary>
-        /// 手风琴式列表：工作区行 + （展开时）其下的会话行。
-        ///
-        /// ⚠ hoverIndex 是「可见行」的扁平索引，从 0 开始按绘制顺序递增。
-        /// </summary>
+        // ════════════════════════════════════════════════════════════════
+        //  [7] 展开态 · 手风琴列表
+        //  工作区分组 + 会话行（星标/状态点/标题/时长）
+        // ════════════════════════════════════════════════════════════════
+
         /// <summary>
         /// 画手风琴列表（**多开**：可同时展开多个工作区）。
         ///
@@ -920,6 +960,11 @@ namespace StatusWidget
             }
             return rows;
         }
+
+        // ════════════════════════════════════════════════════════════════
+        //  [8] 工具函数
+        //  纯函数：格式化时长、数行数等
+        // ════════════════════════════════════════════════════════════════
 
         /// <summary>格式化时长（与 lib/core/format.js 一致）。</summary>
         public static string FormatDuration(SessionView s, long now)

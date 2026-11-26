@@ -1,11 +1,18 @@
 // @impl v1-full
-// @fill DSH 鲸鱼剪影（64x64 PNG，透明底）—— 灰色版 + 蓝色版，按任务状态切换
+// @fill DSH 鲸鱼图案（64x64 PNG，透明底）—— 灰色版 + 蓝色版，按任务状态切换
+// @why  图案是品牌标识，必须和 DSH 左侧栏一致；内嵌 base64 避免外部文件依赖。
 using System;
 using System.Drawing;
 using System.IO;
 
 namespace StatusWidget
 {
+    /// <summary>
+    /// DSH 鲸鱼图案提供者（懒加载 + 缓存）。
+    ///
+    /// ⚠ 两版图都内嵌 base64，首次取用时解码并缓存；解码失败返回 null（调用方跳过绘制）。
+    /// ⚠ 不实现 IDisposable：Image 要活到进程结束，提前释放会导致绘制崩溃。
+    /// </summary>
     public static class Logo
     {
         private static Image _gray = null;
@@ -82,6 +89,12 @@ namespace StatusWidget
             "jXk8XYNPyETQ6dJ6YdSqOERoHIM1kD4X2oAqqP/q38NO729v/3U2RyZE6zOZdTCsTD62Rrwq8L8BVCf422bmmWoAAAAASUVORK5C" +
             "YII=";
 
+        /// <summary>
+        /// 取鲸鱼图案（blue=true 蓝色版 / false 灰色版）。
+        ///
+        /// ⚠ 首次调用才解码 base64（懒加载），之后返回缓存实例。
+        /// ⚠ 返回 null 表示解码失败，调用方必须判空后跳过绘制。
+        /// </summary>
         public static Image Get(bool blue)
         {
             if (blue)

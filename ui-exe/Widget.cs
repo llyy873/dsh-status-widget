@@ -50,6 +50,8 @@ namespace StatusWidget
 
         // ── 状态 ──
         private bool _expanded = false;
+        /// <summary>收起动画进行中（结束后才把 _expanded 置 false 并切布局）。</summary>
+        private bool _collapsePending = false;
 
         /// <summary>
         /// 已展开的工作区（**多开**，可同时展开多个）。
@@ -2373,6 +2375,14 @@ namespace StatusWidget
                 Location = _sizeToLoc;
                 ClampToWorkArea();
                 // 动画结束：恢复 Acrylic 等模糊背景
+                // ⚠ 收起动画结束 → 这时才真正切到收起态布局（避免动画期间内容居中）
+                if (_collapsePending)
+                {
+                    _collapsePending = false;
+                    _expanded = false;
+                    Render.ResetFingerprint();
+                    Invalidate();
+                }
                 TrySwitchBackdropForAnim(false);
             }
         }
@@ -2557,10 +2567,14 @@ namespace StatusWidget
 
         private void Collapse()
         {
-            _expanded = false;
+            // ⚠ _expanded 不能立刻置 false：收起动画期间窗口还是展开尺寸（如 315x616），
+            //   若马上切收起态布局，内容会画在垂直中间（用户反馈"状态栏在中间"）。
+            //   改成动画结束后再切（见 OnSizeAnimTick 的收尾）。
             _openWorkspaces.Clear();
             _scrollOffset = 0;
             _hoverIndex = -1;
+            _collapsePending = true;   // 标记：动画结束后再真正切布局
+
 
             if (_hasCollapsedRect)
             {

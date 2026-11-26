@@ -168,8 +168,7 @@ namespace StatusWidget
             using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
             {
                 g.FillPath(theme.BackgroundBrush, path);
-                theme.SetStateColor(collapsed.ColorKey);
-                g.DrawPath(theme.BorderPen, path);
+                // 用户要求：去掉状态色边框（绿/红框），窗口不要彩色描边
             }
 
             // ── DSH 鲸鱼图案（翻转动画：从左滑到右）──
@@ -337,7 +336,7 @@ namespace StatusWidget
             using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
             {
                 g.FillPath(theme.BackgroundBrush, path);
-                g.DrawPath(theme.BorderPen, path);
+                // 用户要求：去掉状态色边框（绿/红框）
             }
 
             // ── 顶部状态行（和收起态一样的多状态并行显示）──

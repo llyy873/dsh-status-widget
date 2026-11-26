@@ -164,6 +164,8 @@ namespace StatusWidget
         /// <summary>动画计时</summary>
         private long _sizeAnimStartMs;
         private int _sizeAnimDurMs;
+        /// <summary>动画期间是否临时切到纯色背景（结束后恢复 Acrylic）。</summary>
+        private bool _acrRestorePending = false;
 
         // ── 内存看门狗（settings.memory）──
         /// <summary>看门狗定时器</summary>
@@ -2143,6 +2145,9 @@ namespace StatusWidget
             _sizeAnimStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _sizeAnimDurMs = dur;
 
+            // 动画期间切纯色背景：Acrylic 每次 resize 都要 DWM 重算整块模糊，非常卡
+            TrySwitchBackdropForAnim(true);
+
             _sizeAnimTimer.Stop();
             _sizeAnimTimer.Start();
         }
@@ -2177,7 +2182,43 @@ namespace StatusWidget
                 ApplySize(_sizeToW, _sizeToH);
                 Location = _sizeToLoc;
                 ClampToWorkArea();
+                // 动画结束：恢复 Acrylic 等模糊背景
+                TrySwitchBackdropForAnim(false);
             }
+        }
+
+        /// <summary>
+        /// 展开/收起动画期间临时把 Acrylic（模糊）切成纯色，动画结束恢复。
+        ///
+        /// ⚠ 为什么：Acrylic 窗口每次 resize，Windows DWM 都要**重新计算整块窗口的模糊**，
+        ///   一帧一次重算，几百毫秒的动画就是几十次全窗 blur 重算 → 严重掉帧。
+        ///   切纯色后 DWM 不做 blur，动画丝滑；结束再切回 Acrylic（静态时 blur 只在需要时算一次）。
+        /// </summary>
+        private void TrySwitchBackdropForAnim(bool entering)
+        {
+            try
+            {
+                string want = _appearance != null ? _appearance.Backdrop : null;
+                if (string.IsNullOrEmpty(want)) return;
+                bool isBlur = !string.Equals(want, "solid", StringComparison.OrdinalIgnoreCase);
+                if (entering)
+                {
+                    if (isBlur && !_acrRestorePending)
+                    {
+                        Backdrop.Apply(Handle, "solid", null);
+                        _acrRestorePending = true;
+                    }
+                }
+                else
+                {
+                    if (_acrRestorePending)
+                    {
+                        Backdrop.Apply(Handle, want, LogMsg);
+                        _acrRestorePending = false;
+                    }
+                }
+            }
+            catch { }
         }
 
         /// <summary>展开窗宽度自适应（M7）：内容宽度，上限 720，下限 320。</summary>

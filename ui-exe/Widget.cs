@@ -1294,14 +1294,8 @@ namespace StatusWidget
             bool logoActive = _snapshot != null && (_snapshot.Running > 0 || _snapshot.Blocked > 0 || _snapshot.Done > 0);
             Color logoColor = logoActive ? Color.FromArgb(0x30, 0x7D, 0xE0) : Color.FromArgb(0x4A, 0x4A, 0x4A);
 
+            // ⚠ 用户要求：闪烁的是**状态点**（不是整块背景），由 DrawCollapsed 处理
             bool flashOn = _flashing && (_flashIndex % 2 == 0);
-            if (_flashing && !_expanded && flashOn)
-            {
-                using (var brush = new SolidBrush(Color.FromArgb(60, _theme.ColorFor((_snapshot.Collapsed == null || _snapshot.Collapsed.ColorKey == null) ? "idle" : _snapshot.Collapsed.ColorKey))))
-                {
-                    g.FillRectangle(brush, bounds);
-                }
-            }
 
             if (_expanded)
             {
@@ -1312,7 +1306,7 @@ namespace StatusWidget
             else
             {
                 // 图案左右翻转（贴左1/3时鲸鱼滑到右边，文字保持正常可读）
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor, flashOn);
             }
 
         }

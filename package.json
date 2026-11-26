@@ -1,4 +1,4 @@
-﻿{
+{
     "name":  "dsh-status-widget",
     "version":  "0.1.0",
     "description":  "桌面状态悬浮胶囊：DSH 会话状态聚合显示在桌面小窗，点行跳转。",
@@ -54,10 +54,10 @@
     "author":  "dsh-status-widget contributors",
     "repository":  {
                        "type":  "git",
-                       "url":  "git+https://github.com/YOUR_NAME/dsh-status-widget.git"
+                       "url":  "git+https://github.com/llyy873/dsh-status-widget.git"
                    },
     "bugs":  {
-                 "url":  "https://github.com/YOUR_NAME/dsh-status-widget/issues"
+                 "url":  "https://github.com/llyy873/dsh-status-widget/issues"
              },
-    "homepage":  "https://github.com/YOUR_NAME/dsh-status-widget#readme"
+    "homepage":  "https://github.com/llyy873/dsh-status-widget#readme"
 }

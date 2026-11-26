@@ -12,8 +12,8 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| **星标版**（推荐） | [`main`](https://github.com/YOUR_NAME/dsh-status-widget) | ✅ 有 | ❗需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) |
-| **原版**（零依赖） | [`plain`](https://github.com/YOUR_NAME/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用 |
+| **星标版**（推荐） | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | ❗需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) |
+| **原版**（零依赖） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用 |
 
 - **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`
 - **只想状态胶囊、不装额外插件** → 用 `plain`
@@ -122,11 +122,11 @@ DSH 设置里的一整页：
 
 ```powershell
 # 星标版
-git clone -b main https://github.com/YOUR_NAME/dsh-status-widget.git `
+git clone -b main https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 
 # 或原版（零依赖）
-git clone -b plain https://github.com/YOUR_NAME/dsh-status-widget.git `
+git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 ```
 

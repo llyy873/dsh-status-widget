@@ -99,12 +99,19 @@ namespace StatusWidget
 
             var thread = new Thread(() =>
             {
-                // ① 有音频文件 → 播文件
-                if (!string.IsNullOrEmpty(file) && PlayAudioFile(file, vol)) return;
+                try
+                {
+                    // ① 有音频文件 → 播文件
+                    if (!string.IsNullOrEmpty(file) && PlayAudioFile(file, vol)) return;
 
-                // ② 默认提示音（内存 WAV）
-                if (copy != null && copy.Length >= 2) PlaySequence(copy, vol);
+                    // ② 默认提示音（内存 WAV）
+                    if (copy != null && copy.Length >= 2) PlaySequence(copy, vol);
+                }
+                catch { }
             });
+            // ⚠ WMP 是 COM 组件：必须在 Start() **之前**设 STA，
+            //   否则偶发失败（"有时能播有时不能"）。
+            try { thread.SetApartmentState(System.Threading.ApartmentState.STA); } catch { }
             thread.IsBackground = true;
             thread.Start();
         }

@@ -100,7 +100,6 @@ namespace StatusWidget
         // ── 闪烁 ──
         private long _flashStartedAt = 0;
         private bool _flashing = false;
-        private int _flashIndex = 0;
         /// <summary>闪烁强度 0..1（连续正弦波，驱动圆点尺寸/光晕渐变；0=正常）</summary>
         private float _flashPulse = 0f;
 
@@ -1308,7 +1307,6 @@ namespace StatusWidget
             _flashing = true;
             _flashStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _flashCount += 1;
-            _flashIndex = 0;
             _flashTimer.Interval = 16;   // 60fps 连续动画（不再按 onMs 硬切）
             _flashPulse = 0f;
             _flashTimer.Start();

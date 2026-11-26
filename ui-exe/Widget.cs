@@ -437,6 +437,62 @@ namespace StatusWidget
         [DllImport("user32.dll")]
         private static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
 
+        // ── 强制物理尺寸（解 DPI 缩放：Size 是逻辑像素，SetWindowPos 是物理像素）──
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+            int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        /// <summary>
+        /// 取窗口**物理像素**客户区（用 Win32，绕过 WinForms 的逻辑像素）。
+        ///
+        /// ⚠ 125% DPI 下 WinForms 的 Width=320 而实际窗口 256，
+        ///   绘制必须用物理 256 才不会把右侧内容裁掉。
+        /// </summary>
+        private Rectangle GetPhysicalClientRect()
+        {
+            try
+            {
+                if (!IsHandleCreated) return Rectangle.Empty;
+                RECT r;
+                if (GetClientRect(Handle, out r))
+                {
+                    int w = r.Right - r.Left;
+                    int h = r.Bottom - r.Top;
+                    if (w > 0 && h > 0) return new Rectangle(0, 0, w, h);
+                }
+            }
+            catch { }
+            return Rectangle.Empty;
+        }
+
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+
+        /// <summary>
+        /// 强制窗口物理尺寸 = 给定值。
+        ///
+        /// ⚠ 125% DPI 下 `Size = new Size(320, 132)` 只产生 256x106 物理窗口，
+        ///   导致 Region 和绘制坐标（按 320）全部错位、右侧 64px 被裁。
+        ///   用 SetWindowPos 直接设物理尺寸让两者一致。
+        /// </summary>
+        private void ForcePhysicalSize(int w, int h)
+        {
+            try
+            {
+                if (!IsHandleCreated || w <= 0 || h <= 0) return;
+                SetWindowPos(Handle, IntPtr.Zero, 0, 0, w, h,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            catch { }
+        }
+
         /// <summary>GDI 对象数（0 = GDI，1 = USER）</summary>
         private static int GetGdiCount()
         {
@@ -1133,7 +1189,16 @@ namespace StatusWidget
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            Rectangle bounds = new Rectangle(0, 0, Width, Height);
+            // ⚠ 用**真实物理尺寸**作为绘制边界：
+            //   WinForms 的 Width/Height 是逻辑像素（如 320），
+            //   在 125% DPI 下窗口物理只有 256，用 Width=320 会让右侧 64px 被裁
+            //   （表现为右对齐的计时看不见）。
+            //   用 Win32 GetClientRect 拿到物理 256，绘制坐标全部落在可见区。
+            Rectangle bounds = GetPhysicalClientRect();
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                bounds = new Rectangle(0, 0, Width, Height);
+            }
 
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
@@ -2117,6 +2182,9 @@ namespace StatusWidget
             try
             {
                 Size = new Size(w, h);
+                // ⚠ DPI 修正：让窗口物理尺寸 = 逻辑尺寸（否则 125% 下缩成 0.8 倍）
+                ForcePhysicalSize(w, h);
+
                 // 强制重设 Region（圆角裁剪跟随新尺寸）
                 if (_appearance.CornerRadius > 0)
                 {

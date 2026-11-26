@@ -414,6 +414,7 @@ namespace StatusWidget
 
             // ── 状态筛选按钮（每段可点）──
             int x = contentLeft;
+            // 计时紧跟 label 流式显示
             int limitRight = bounds.Right - 10;
 
             using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))
@@ -464,6 +465,7 @@ namespace StatusWidget
                     }
                     x += labelW;
 
+                    // 计时紧跟 label（⚠ 右对齐到 bounds.Right 在 125% DPI 下会被裁，先流式保证可见）
                     if (timerW > 0)
                     {
                         x += 6;
@@ -472,6 +474,7 @@ namespace StatusWidget
                         x += timerW - 6;
                     }
                 }
+
             }
         }
 

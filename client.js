@@ -641,18 +641,18 @@ window.__ModuleLoader__.load({
         group(dict.groupSize, [
           stepper(dict.collapsedHeight, collapsed.height ?? 32, 24, 48, dict.px,
             v => patch({ collapsed: { height: v } })),
-          stepper(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 100, 240, dict.px,
-            v => patch({ collapsed: { minWidth: v } })),
-          stepper(dict.collapsedMaxWidth, collapsed.maxWidth ?? 260, 160, 400, dict.px,
-            v => patch({ collapsed: { maxWidth: v } })),
-          stepper(dict.expandedWidth, expanded.width ?? 320, 240, 800, dict.px,
-            v => patch({ expanded: { width: v } })),
+          slider(dict.collapsedMinWidth, collapsed.minWidth ?? 120, 100, 240, dict.px,
+            v => patch({ collapsed: { minWidth: v } }), 2),
+          slider(dict.collapsedMaxWidth, collapsed.maxWidth ?? 260, 160, 400, dict.px,
+            v => patch({ collapsed: { maxWidth: v } }), 2),
+          slider(dict.expandedWidth, expanded.width ?? 320, 240, 800, dict.px,
+            v => patch({ expanded: { width: v } }), 5),
           stepper(dict.maxRows, expanded.maxRows ?? 5, 1, 20, dict.rowUnit,
             v => patch({ expanded: { maxRows: v } })),
           stepper(dict.fontSize, s.fontSize ?? 15, 10, 22, dict.px,
             v => patch({ fontSize: v })),
-          stepper(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
-            v => patch({ expanded: { animMs: v } })),
+          slider(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
+            v => patch({ expanded: { animMs: v } }), 10),
           stepper(dict.flashTimes, flashCfg.times ?? 10, 0, 30, dict.times,
             v => patch({ flash: { times: v } })),
           stepper(dict.flashScale, Math.round((flashCfg.scale ?? 1.04) * 100), 100, 110, dict.pctOfBase,
@@ -816,67 +816,58 @@ window.__ModuleLoader__.load({
         style: { margin: '6px 0 0', fontSize: 12, lineHeight: '18px', opacity: 0.6 },
       }, text)
     }
-
     /**
-     * 数字步进器（− 数字 +）。
+     * 数值滑块（**真正的 range 滑块**，不是 −/+ 步进器）。
      *
-     * ⚠ 长按连续调整：单击 ±1，按住 400ms 后每 80ms 连续 ±1，
-     *   避免"字号从 10 调到 22 要点 12 次"。
-     * ⚠ 用 React 组件（内部有 useState/useRef/timer），不能是普通函数。
+     * ⚠ 用户明确要求：设置页要用滑块，不要点 −/+ 一点点加。
+     * ⚠ 拖动时只更新本地显示，停手 400ms 才提交（patch 无防抖，
+     *   不防抖会每像素发一次 POST）。
+     * ⚠ 必须是 React 组件（内部用 useState/useRef/useEffect）。
      */
-    function Stepper({ label, value, min, max, unit, onChange }) {
-      const holdRef = React.useRef(null)
-      const repeatRef = React.useRef(null)
+    function Slider({ label, value, min, max, unit, onChange, step = 1 }) {
+      const [local, setLocal] = React.useState(value)
+      const timerRef = React.useRef(null)
 
-      const stop = React.useCallback(() => {
-        if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
-        if (repeatRef.current) { clearInterval(repeatRef.current); repeatRef.current = null }
+      // 外部值变化时同步（如重置）
+      React.useEffect(() => { setLocal(value) }, [value])
+
+      // 卸载时清定时器
+      React.useEffect(() => () => {
+        if (timerRef.current) clearTimeout(timerRef.current)
       }, [])
 
-      React.useEffect(() => stop, [stop])
-
-      const step = (dir) => {
-        const next = Math.max(min, Math.min(max, value + dir))
-        if (next !== value) onChange(next)
-      }
-
-      const startHold = (dir) => {
-        step(dir)
-        holdRef.current = setTimeout(() => {
-          repeatRef.current = setInterval(() => step(dir), 80)
-        }, 400)
+      const handle = (next) => {
+        setLocal(next)
+        if (timerRef.current) clearTimeout(timerRef.current)
+        timerRef.current = setTimeout(() => { onChange(next) }, 400)
       }
 
       return h('div', { style: ROW, key: label },
         h('div', { style: ROW_TEXT }, label),
-        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-          h('button', {
-            type: 'button',
-            style: { ...BTN, opacity: value <= min ? 0.35 : 1 },
-            disabled: value <= min,
-            onMouseDown: () => startHold(-1),
-            onMouseUp: stop,
-            onMouseLeave: stop,
-            onClick: () => {},   // 按下已处理，避免重复
-          }, '−'),
-          h('span', { style: VALUE }, String(value)),
-          h('button', {
-            type: 'button',
-            style: { ...BTN, opacity: value >= max ? 0.35 : 1 },
-            disabled: value >= max,
-            onMouseDown: () => startHold(1),
-            onMouseUp: stop,
-            onMouseLeave: stop,
-            onClick: () => {},
-          }, '+'),
-          h('span', { style: { fontSize: 12, opacity: 0.6, minWidth: 16 } }, unit),
+        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 190 } },
+          h('input', {
+            type: 'range',
+            min,
+            max,
+            step,
+            value: local,
+            onChange: e => handle(Number(e.target.value)),
+            style: { flex: 1, minWidth: 120, accentColor: 'var(--dsw-alias-brand-primary, #111)' },
+          }),
+          h('span', { style: { ...VALUE, minWidth: 42, textAlign: 'right' } }, String(local)),
+          h('span', { style: { fontSize: 12, opacity: 0.6, minWidth: 20 } }, unit),
         ),
       )
     }
 
-    /** 生成步进器元素（供 group 用）。 */
+    /** 生成滑块元素（供 group 用）。 */
+    function slider(label, value, min, max, unit, onChange, step) {
+      return h(Slider, { key: label, label, value, min, max, unit, onChange, step })
+    }
+
+    /** 兼容旧名：stepper 现在也是滑块。 */
     function stepper(label, value, min, max, unit, onChange) {
-      return h(Stepper, { key: label, label, value, min, max, unit, onChange })
+      return h(Slider, { key: label, label, value, min, max, unit, onChange })
     }
 
     /**

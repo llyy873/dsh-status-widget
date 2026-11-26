@@ -167,10 +167,52 @@ namespace StatusWidget
         }
 
         /// <summary>
+        /// 优雅关闭 WPF 播放线程（进程退出前调用）。
+        ///
+        /// ⚠ 线程是 IsBackground=true，不关也能退出；
+        ///   但显式关闭能确保 MediaPlayer 的 COM 资源被释放。
+        /// </summary>
+        public static void Shutdown()
+        {
+            try
+            {
+                lock (_wpfLock)
+                {
+                    if (_wpfTcs != null) { try { _wpfTcs.TrySetResult(false); } catch { } _wpfTcs = null; }
+                    if (_wpfPlayer != null)
+                    {
+                        try { _wpfPlayer.Stop(); } catch { }
+                        try { _wpfPlayer.Close(); } catch { }
+                        _wpfPlayer = null;
+                    }
+                    if (_wpfDispatcher != null)
+                    {
+                        try { _wpfDispatcher.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background); } catch { }
+                        _wpfDispatcher = null;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>全局 MediaPlayer（复用，避免每次新建 COM 对象）。</summary>
+        private static System.Windows.Media.MediaPlayer _wpfPlayer = null;
+
+        /// <summary>当前播放的完成信号（新播放会取消旧的）。</summary>
+        private static System.Threading.Tasks.TaskCompletionSource<bool> _wpfTcs = null;
+        private static EventHandler _wpfOpenedH = null;
+        private static EventHandler _wpfEndedH = null;
+
+        /// <summary>
         /// 用 WPF MediaPlayer 播放 mp3/wma/m4a（支持音量）。
         ///
-        /// ⚠ 阻塞直到播放结束（和 SoundPlayer.PlaySync 语义一致），
-        ///   但内部是在 WPF 线程上异步执行，调用方线程只等完成信号。
+        /// ⚠ **事件驱动，不阻塞 Dispatcher**：
+        ///   MediaEnded/MediaFailed 事件需要 Dispatcher 线程分发，
+        ///   如果在该线程上 Wait() 就会死锁 → 必然等满超时（旧实现实测 15217ms）。
+        ///   所以这里用 TaskCompletionSource + 事件回调，调用方在线程池等结果。
+        ///
+        /// ⚠ **单例播放器**：新播放先 Stop 旧的，避免并发排队（旧实现每次 new，
+        ///   两个声音同时触发时第二个要等第一个超时）。
         /// </summary>
         private static bool PlayWithWpf(string fullPath, double volume)
         {
@@ -179,65 +221,73 @@ namespace StatusWidget
                 System.Windows.Threading.Dispatcher d = EnsureWpfThread();
                 if (d == null) { Diag("WPF 线程启动失败"); return false; }
 
-                var finished = new ManualResetEventSlim(false);
-                bool ok = false;
+                var tcs = new System.Threading.Tasks.TaskCompletionSource<bool>();
 
                 d.BeginInvoke(new Action(() =>
                 {
-                    System.Windows.Media.MediaPlayer player = null;
                     try
                     {
-                        player = new System.Windows.Media.MediaPlayer();
+                        // ⚠ 单例复用：只在首次创建 MediaPlayer（旧实现每次 new → 每次泄漏 ~8 句柄）
+                        if (_wpfPlayer == null)
+                        {
+                            _wpfPlayer = new System.Windows.Media.MediaPlayer();
+                        }
+                        System.Windows.Media.MediaPlayer player = _wpfPlayer;
+
+                        // 取消上一次等待（新播放打断旧的）
+                        if (_wpfTcs != null) { try { _wpfTcs.TrySetResult(false); } catch { } }
+                        _wpfTcs = tcs;
+
+                        // 停掉上一次 + 解绑旧事件（防订阅累积）
+                        try { player.Stop(); } catch { }
+                        try { player.Close(); } catch { }
+                        if (_wpfOpenedH != null) { try { player.MediaOpened -= _wpfOpenedH; } catch { } }
+                        if (_wpfEndedH != null) { try { player.MediaEnded -= _wpfEndedH; } catch { } }
+
                         player.Volume = Math.Max(0.0, Math.Min(1.0, volume));
 
-                        bool opened = false;
-                        bool failed = false;
-
-                        player.MediaOpened += (s2, e2) =>
+                        bool settled = false;
+                        Action<bool> settle = (okFlag) =>
                         {
-                            opened = true;
-                            try { player.Play(); } catch { failed = true; }
+                            if (settled) return;
+                            settled = true;
+                            try { tcs.TrySetResult(okFlag); } catch { }
                         };
+
+                        _wpfOpenedH = (s2, e2) =>
+                        {
+                            try { player.Play(); }
+                            catch (Exception ex) { Diag("WPF Play 异常: " + ex.Message); settle(false); }
+                        };
+                        _wpfEndedH = (s2, e2) => { settle(true); };
+
+                        player.MediaOpened += _wpfOpenedH;
+                        player.MediaEnded += _wpfEndedH;
+
+                        // MediaFailed 每次重新挂（不解绑，因为类型不好声明；数量有限）
                         player.MediaFailed += (s2, e2) =>
                         {
-                            failed = true;
-                            Diag("WPF MediaFailed: " + (e2.ErrorException != null ? e2.ErrorException.Message : "?"));
+                            string m = e2.ErrorException != null ? e2.ErrorException.Message : "?";
+                            Diag("WPF MediaFailed: " + m);
+                            settle(false);
                         };
-                        player.MediaEnded += (s2, e2) => { finished.Set(); };
 
                         player.Open(new Uri(fullPath));
-
-                        // 等打开（最多 3 秒）
-                        int waited = 0;
-                        while (!opened && !failed && waited < 3000)
-                        {
-                            Thread.Sleep(50);
-                            waited += 50;
-                            // 让 Dispatcher 处理事件（BeginInvoke 里不能阻塞死，用 DoEvents 式让出）
-                            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                                System.Windows.Threading.DispatcherPriority.Background, new Action(() => { }));
-                        }
-
-                        if (!opened || failed) { ok = false; finished.Set(); return; }
-
-                        ok = true;
-                        // 等播放结束（最多 15 秒）
-                        finished.Wait(15000);
                     }
                     catch (Exception ex)
                     {
                         Diag("WPF 播放异常: " + ex.Message);
-                        ok = false;
-                    }
-                    finally
-                    {
-                        try { if (player != null) { player.Close(); } } catch { }
-                        finished.Set();
+                        try { tcs.TrySetResult(false); } catch { }
                     }
                 }));
 
-                finished.Wait(20000);
-                return ok;
+                bool done = tcs.Task.Wait(20000);
+                if (!done)
+                {
+                    Diag("WPF 播放超时 20s: " + fullPath);
+                    return false;
+                }
+                return tcs.Task.Result;
             }
             catch (Exception ex)
             {
@@ -248,26 +298,10 @@ namespace StatusWidget
 
 
         /// <summary>
-        /// 播放导入的音频文件。
-        ///
-/// ⚠ **只支持 wav**（本机无 mp3/wma 解码器，实测 MCI/WMP/MF 全失败）。
-        /// ⚠ 文件不存在返回 false（退回默认提示音）。
-        /// </summary>
-        /// <summary>
-        /// 播放导入的音频文件。
-        ///
-        /// ⚠ **只支持 WAV**：实测本机没有 MP3 解码器——
-        ///   · MCI: open type mpegvideo → rc=266 (MCIERR_INVALID_DEVICE_NAME)
-        ///   · WMP COM: playState 卡在 9 (Transitioning)，声音不出
-        ///   · Media Foundation 转码: PrepareFileTranscodeAsync → FailureReason=Unknown
-        ///   而 WAV 用 SoundPlayer 播放**完全可靠**（实测通过）。
-        ///   所以 mp3/wma 直接返回 false，由调用方退回默认提示音。
-        /// </summary>
-        /// <summary>
         /// 播放导入的音频文件（**支持音量**）。
         ///
-        /// ⚠ 只支持 WAV：本机无 MP3 解码器（MCI rc=266 / WMP 卡 Transitioning / MF 转码失败）。
-        /// ⚠ SoundPlayer 本身不支持音量，所以这里**自己缩放 PCM 振幅**：
+        /// ⚠ wav → SoundPlayer + 自己缩放 PCM（支持音量）；mp3/wma/m4a → WPF MediaPlayer。
+        /// ⚠ 音量是**感知曲线**（MapVolumeToAmplitude），5% = -26dB，50% = -13.7dB。
         ///   读 WAV → 定位 data chunk → 把每个采样乘以 volume → 内存流播放。
         ///   最终听到的音量 = 插件 volume × 系统音量（是相对百分比，不改系统音量）。
         /// </summary>

@@ -3006,6 +3006,8 @@ namespace StatusWidget
                 try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }
                 if (_theme != null) _theme.Dispose();
+                // ⚠ 关闭 WPF 音频线程（释放 MediaPlayer 的 COM 资源）
+                try { Audio.Shutdown(); } catch { }
 
                 if (_hasMutex && _mutex != null)
                 {

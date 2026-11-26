@@ -861,7 +861,7 @@ namespace StatusWidget
 
                         int visibleIndex = flat - scrollOffset;
 
-                        // ⚠ 验收 10：刚完成的会话行闪（展开态只闪这一行，不闪整块）
+                        // ⚠ 刚完成的会话行闪（展开态只闪这一行；收起态由 Widget 闪状态点）
                         if (flashOn && recentlyDoneIds != null && recentlyDoneIds.Contains(s.Id))
                         {
                             Color doneColor = theme.ColorFor("done");

@@ -704,7 +704,7 @@ namespace StatusWidget
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>
-        /// 模式检测 tick（checkMs）→ 2 秒去抖 → 应用模式。
+        /// 模式检测 tick（checkMs）→ 应用模式（game 模式有 1.5 秒去抖）。
         /// </summary>
         private void OnPowerModeTick(object sender, EventArgs e)
         {

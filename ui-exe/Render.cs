@@ -813,18 +813,24 @@ namespace StatusWidget
                             }
                         }
 
-                        // 收藏星标（金色 ★）：画在**状态点左边**。
-                        // ⚠ 星标槽位**固定预留**（无论有没有收藏），保证所有会话行状态点对齐。
-                        // ⚠ 用户要求：往左移一点、做大一点。
-                        const int StarSlotW = 15;
+                        // 收藏星标（金色 ★）：画在**状态点左边**
+                        // ⚠ 用户多次反馈「星标被遮住」：根因是绘制矩形太窄（15px），
+                        //   而放大后的星形字形实际更宽，DrawString 会裁掉超出部分。
+                        //   改成：用 MeasureString 实测宽度，矩形给足（不裁）。
+                        const int StarSlotW = 15;   // 状态点左侧预留的槽位宽（布局用）
                         if (s.Pinned)
                         {
                             using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
                             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
                             using (var starFont = new Font(theme.TitleFont.FontFamily, theme.TitleFont.Size * 1.1f, FontStyle.Regular))
                             {
+                                // 实测星形宽度，矩形给足宽高（不裁切）
+                                SizeF starSz = g.MeasureString("★", starFont);
+                                float sw = Math.Max(StarSlotW, starSz.Width + 2);
+                                float sh = Math.Max(rowRect.Height + 4, starSz.Height + 2);
+                                float sy = rowRect.Y + (rowRect.Height - sh) / 2f;
                                 g.DrawString("★", starFont, starBrush,
-                                    new RectangleF(rowRect.X, rowRect.Y - 2, StarSlotW, rowRect.Height + 4), sf);
+                                    new RectangleF(rowRect.X - 3, sy, sw, sh), sf);
                             }
                         }
 

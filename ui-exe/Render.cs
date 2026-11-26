@@ -300,6 +300,37 @@ namespace StatusWidget
         }
 
         /// <summary>算徽标宽度（「+N」胶囊）。</summary>
+        /// <summary>
+        /// 画文件夹图标（描边风格，模仿 DSH 左侧栏）。
+        ///
+        /// 形状：左上有一个"标签"凸起，主体是圆角矩形。
+        /// 已展开用橙色描边，未展开用灰色描边。
+        /// </summary>
+        private static void DrawFolderIcon(Graphics g, int x, int y, int w, int h, Color color)
+        {
+            try
+            {
+                using (var pen = new Pen(color, 1.4f))
+                {
+                    // 底部主体（圆角矩形，占下方 3/4）
+                    int bodyTop = y + 3;
+                    int bodyH = h - 3;
+                    using (GraphicsPath body = Theme.RoundedRect(new Rectangle(x, bodyTop, w, bodyH), 2))
+                    {
+                        g.DrawPath(pen, body);
+                    }
+
+                    // 左上标签（小凸起，画在主体上边）
+                    // 从 x 到 x+w*0.45，高度 3px
+                    int tabW = (int)Math.Round(w * 0.45);
+                    g.DrawLine(pen, x + 1, bodyTop, x + 1, y + 1);
+                    g.DrawLine(pen, x + 1, y + 1, x + tabW, y + 1);
+                    g.DrawLine(pen, x + tabW, y + 1, x + tabW + 2, bodyTop);
+                }
+            }
+            catch { }
+        }
+
         private static int MeasureBadge(Graphics g, Theme theme, int count)
         {
             string text = "+" + count;
@@ -658,12 +689,10 @@ namespace StatusWidget
                         }
                     }
 
-                    // 图标：已展开用橙色（用户要求），未展开用灰色
+                    // 文件夹图标（和 DSH 左侧栏一致：描边风格）
+                    // 已展开用橙色，未展开用灰色
                     Color iconColor = isOpen ? Color.FromArgb(232, 163, 61) : Color.FromArgb(150, 150, 160);
-                    using (var brush = new SolidBrush(iconColor))
-                    {
-                        g.FillRectangle(brush, wsRect.X + 6, wsRect.Y + 9, 10, 10);
-                    }
+                    DrawFolderIcon(g, wsRect.X + 6, wsRect.Y + (wsRect.Height - 12) / 2, 13, 12, iconColor);
 
                     // 工作区名
                     string display = ws == "__other__" ? "其它" : ws;

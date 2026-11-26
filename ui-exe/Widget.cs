@@ -1423,10 +1423,10 @@ namespace StatusWidget
         private int HeaderLogoHitRight() { return HeaderLogoW() + 4; }
 
         /// <summary>箭头按钮绘制左边界（图案 + 8，和 Render 的 btnLeft 一致）。</summary>
-        private int ArrowBtnLeft() { return HeaderLogoW() + 8; }
+        private int ArrowBtnLeft() { return HeaderLogoW() + 3; }
 
         /// <summary>箭头按钮绘制右边界（btnLeft + 22 宽）。</summary>
-        private int ArrowBtnRight() { return ArrowBtnLeft() + 22; }
+        private int ArrowBtnRight() { return ArrowBtnLeft() + 26; }
 
         /// <summary>箭头点击区左边界（按钮左边 - 2px 容差）。</summary>
         private int ArrowHitLeft() { return ArrowBtnLeft() - 2; }

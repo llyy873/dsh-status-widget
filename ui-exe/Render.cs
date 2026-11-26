@@ -428,9 +428,11 @@ namespace StatusWidget
             Rectangle logoRect = new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
             DrawLogo(g, logoRect, theme, 1f, logoColor);
 
-            // ── 展开/折叠全部按钮 [⌄/⌃]（图案之后，留空隙）──
-            int btnLeft = bounds.X + logoSize + 8;
-            Rectangle btnRect = new Rectangle(btnLeft, bounds.Y + (bounds.Height - 20) / 2, 22, 20);
+            // ── 展开/折叠全部按钮 [⌄/⌃]（图案之后，左移贴紧图案、图标放大）──
+            // ⚠ 用户要求：箭头左移到鲸鱼和状态栏中间，图标做大
+            const int ArrowSize = 26;          // 按钮边长（原 22 → 26）
+            int btnLeft = bounds.X + logoSize + 3;
+            Rectangle btnRect = new Rectangle(btnLeft, bounds.Y + (bounds.Height - ArrowSize) / 2, ArrowSize, ArrowSize);
             // ⚠ 按钮要有明确的「块」感：淡底 + 淡边框，让用户看得出这是独立按钮
             //   （用户反馈：鲸鱼/箭头/状态之间分界不清，容易误触）
             using (var btnBrush = new SolidBrush(Color.FromArgb(26, 20, 20, 20)))
@@ -442,21 +444,21 @@ namespace StatusWidget
                     g.DrawPath(btnPen, btnPath);
                 }
             }
-            using (var arrowPen = new Pen(theme.SecondaryTextColor, 1.6f))
+            using (var arrowPen = new Pen(theme.SecondaryTextColor, 2.0f))
             {
                 int acx = btnRect.X + btnRect.Width / 2;
                 int acy = btnRect.Y + btnRect.Height / 2;
                 if (allExpanded)
                 {
                     // ⌄ 朝下：**当前全部展开**（用户定：图1 图标配图2 全展开状态）
-                    g.DrawLine(arrowPen, acx - 5, acy - 3, acx, acy + 3);
-                    g.DrawLine(arrowPen, acx, acy + 3, acx + 5, acy - 3);
+                    g.DrawLine(arrowPen, acx - 7, acy - 4, acx, acy + 4);
+                    g.DrawLine(arrowPen, acx, acy + 4, acx + 7, acy - 4);
                 }
                 else
                 {
                     // ⌃ 朝上：**当前折叠**（用户定：图3 图标配图4 折叠状态）
-                    g.DrawLine(arrowPen, acx - 5, acy + 3, acx, acy - 3);
-                    g.DrawLine(arrowPen, acx, acy - 3, acx + 5, acy + 3);
+                    g.DrawLine(arrowPen, acx - 7, acy + 4, acx, acy - 4);
+                    g.DrawLine(arrowPen, acx, acy - 4, acx + 7, acy + 4);
                 }
             }
 

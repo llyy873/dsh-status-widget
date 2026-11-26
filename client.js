@@ -458,6 +458,11 @@ window.__ModuleLoader__.load({
 
     // ══ 设置页组件 ═══════════════════════════════════════
 
+
+    // ══════════════════════════════════════════════════════════════
+    //  [1] 设置页主体
+    //  SettingsPage（React 组件）+ SettingsIcon + registerSettings
+    // ══════════════════════════════════════════════════════════════
     function SettingsPage(props) {
       const ctx = props.ctx
       const [settings, setSettings] = React.useState(null)
@@ -793,6 +798,11 @@ window.__ModuleLoader__.load({
       boxSizing: 'border-box',
     }
 
+
+    // ══════════════════════════════════════════════════════════════
+    //  [2] 设置页 · 布局工具
+    //  group / hint / stepper（拼装设置页的小工具）
+    // ══════════════════════════════════════════════════════════════
     function group(title, children) {
       return h('section', { style: GROUP, key: title },
         h('h3', { style: GROUP_TITLE }, title),
@@ -890,6 +900,11 @@ window.__ModuleLoader__.load({
      * ⚠ 拖滑杆时只更新本地显示，停手 400ms 才提交（patch 无防抖，
      *   不防抖会每像素发一次 POST）。
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [3] 设置页 · 音量与颜色行
+    //  VolumeRow / ColorRow（React 组件 + 轻量包装）
+    // ══════════════════════════════════════════════════════════════
     function VolumeRow({ label, value, onChange, muted }) {
       const [local, setLocal] = React.useState(value)
       const timerRef = React.useRef(null)
@@ -941,6 +956,11 @@ window.__ModuleLoader__.load({
      * 上传协议（不用 multipart，省解析）：
      *   POST /audio?slot=done, header x-filename, body = 原始二进制
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [4] 设置页 · 音频行
+    //  AudioRow：导入/删除/试听 + 音量（含 React 组件 + 包装）
+    // ══════════════════════════════════════════════════════════════
     function AudioRow({ label, slot, currentName, onChanged, dict }) {
       const [busy, setBusy] = React.useState(false)
       const [err, setErr] = React.useState(null)
@@ -1066,6 +1086,11 @@ window.__ModuleLoader__.load({
      * ⚠ 做成**独立组件**（内部 useState）：点击后立刻显示「已点击 xxx」，
      *   这样能一眼看出事件是否被接收（比看日志快）。
      */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [5] 设置页 · 主题按钮
+    //  ThemeButtons（深色/浅色/跟随系统）
+    // ══════════════════════════════════════════════════════════════
     function ThemeButtons(props) {
       const { onSelect } = props
       const [last, setLast] = React.useState(null)
@@ -1178,6 +1203,11 @@ window.__ModuleLoader__.load({
     }
 
     /** 深合并（乐观更新用） */
+
+    // ══════════════════════════════════════════════════════════════
+    //  [6] 工具函数
+    //  deepMerge / toggle / textRow / selectRow
+    // ══════════════════════════════════════════════════════════════
     function deepMerge(base, partial) {
       const out = { ...base }
       for (const [k, v] of Object.entries(partial ?? {})) {

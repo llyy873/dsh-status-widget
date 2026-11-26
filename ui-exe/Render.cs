@@ -151,10 +151,13 @@ namespace StatusWidget
         /// 画收起态胶囊。
         /// </summary>
         public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int badgeCount = 0, bool logoOnRight = false)
+            int badgeCount = 0, float logoFlipT = 0f)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            // 翻转进度夹取（0=图案在左，1=图案在右）
+            float t = logoFlipT < 0f ? 0f : (logoFlipT > 1f ? 1f : logoFlipT);
 
             CollapsedText collapsed = (snap == null || snap.Collapsed == null)
                 ? new CollapsedText { Text = "空闲", ColorKey = "idle" }
@@ -169,27 +172,29 @@ namespace StatusWidget
                 g.DrawPath(theme.BorderPen, path);
             }
 
-            // ── 左侧（或翻转后右侧）DSH 鲸鱼图案 ──
-            // ⚠ 图案边长 = 胶囊高度（占满整个高度，用户要求 A1 32×32 在默认高度下）
+            // ── DSH 鲸鱼图案（翻转动画：从左滑到右）──
             int logoSize = Math.Min(bounds.Height, 64);
-            Rectangle logoRect = logoOnRight
-                ? new Rectangle(bounds.Right - logoSize, bounds.Y, logoSize, bounds.Height)
-                : new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
+            int logoLeftX = bounds.X;
+            int logoRightX = bounds.Right - logoSize;
+            int logoX = (int)Math.Round(logoLeftX + (logoRightX - logoLeftX) * t);
+            Rectangle logoRect = new Rectangle(logoX, bounds.Y, logoSize, bounds.Height);
             DrawLogo(g, logoRect, theme);
 
-            // 状态文字区（避开图案）
-            int textLeft = logoOnRight ? bounds.X + 10 : bounds.X + logoSize + 4;
-            int textRight = logoOnRight ? bounds.Right - logoSize - 4 : bounds.Right - 6;
+            // 状态文字区（随图案位置插值，避免重叠）
+            // 图案在左：文字 [logoSize+4, Right-6]；图案在右：文字 [10, Right-logoSize-4]
+            int textLeft = (int)Math.Round((bounds.X + logoSize + 4) * (1 - t) + (bounds.X + 10) * t);
+            int textRight = (int)Math.Round((bounds.Right - 6) * (1 - t) + (bounds.Right - logoSize - 4) * t);
 
             // ⚠ 徽标占了右侧空间，状态段要少画一点（翻转时徽标要和图案错开）
+            bool badgeOnRight = t > 0.5f;
             int badgeW = badgeCount > 0 ? MeasureBadge(g, theme, badgeCount) + 4 : 0;
-            if (!logoOnRight) textRight -= badgeW;
+            if (!badgeOnRight) textRight -= badgeW;
 
             // ⚠ 多状态并行显示：有 segments 就用它，否则退回旧单段文本
             if (collapsed.Segments != null && collapsed.Segments.Count > 0)
             {
                 DrawStatusSegments(g, textLeft, bounds, theme, a, collapsed.Segments, textRight);
-                if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, logoOnRight);
+                if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, badgeOnRight);
                 return;
             }
 
@@ -218,7 +223,7 @@ namespace StatusWidget
                 g.DrawString(text, theme.TextFont, textBrush, rect, format);
             }
 
-            if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, logoOnRight);
+            if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, badgeOnRight);
         }
 
         /// <summary>

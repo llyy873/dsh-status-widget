@@ -210,6 +210,17 @@ namespace StatusWidget
         /// </summary>
         private bool _logoOnRight = false;
 
+        // ── 图案翻转动画（从左滑到右，或反之）──
+        /// <summary>当前渲染进度：0=图案在左，1=图案在右</summary>
+        private float _logoFlipT = 0f;
+        /// <summary>动画起点/终点进度</summary>
+        private float _logoFlipFrom = 0f, _logoFlipTo = 0f;
+        /// <summary>动画计时</summary>
+        private long _logoFlipStartMs = 0;
+        private int _logoFlipDurMs = 0;
+        /// <summary>翻转动画定时器（约 60fps）</summary>
+        private System.Windows.Forms.Timer _logoAnimTimer;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -369,6 +380,11 @@ namespace StatusWidget
             _edgeAnimTimer = new System.Windows.Forms.Timer();
             _edgeAnimTimer.Interval = 16;
             _edgeAnimTimer.Tick += OnEdgeAnimTick;
+
+            // 图案翻转动画定时器（约 60fps）
+            _logoAnimTimer = new System.Windows.Forms.Timer();
+            _logoAnimTimer.Interval = 16;
+            _logoAnimTimer.Tick += OnLogoAnimTick;
 
             // 展开/收起：尺寸动画定时器（约 60fps）
             _sizeAnimTimer = new System.Windows.Forms.Timer();
@@ -1219,7 +1235,7 @@ namespace StatusWidget
             }
             else
             {
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoOnRight);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT);
             }
         }
 
@@ -1595,9 +1611,8 @@ namespace StatusWidget
                 if (Location != _snappedPos) Location = _snappedPos;
                 // ⚠ 贴左边缘 → 图案翻到右边（用户要求 B1）：
                 //   这样左边缘隐藏（露右侧）时能露出图案。展开态不翻转。
-                _logoOnRight = (r.Side == Interact.EdgeSide.Left);
-                Render.ResetFingerprint();
-                Invalidate();
+                //   用 SetLogoFlip 启动平滑滑动动画（用户要求 C：要移动动画）。
+                SetLogoFlip(r.Side == Interact.EdgeSide.Left);
                 LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y
                     + " 图案" + (_logoOnRight ? "翻转" : "正常"));
             }
@@ -1610,13 +1625,8 @@ namespace StatusWidget
                 _edgeSide = Interact.EdgeSide.None;
                 _edgeHidden = false;
                 _poppedOut = false;
-                // 移开边缘 → 图案回到左边
-                if (_logoOnRight)
-                {
-                    _logoOnRight = false;
-                    Render.ResetFingerprint();
-                    Invalidate();
-                }
+                // 移开边缘 → 图案平滑滑回左边
+                SetLogoFlip(false);
             }
         }
 
@@ -1693,6 +1703,55 @@ namespace StatusWidget
             {
                 _edgeAnimTimer.Stop();
                 Location = _animTo;
+            }
+        }
+
+        /// <summary>
+        /// 设置图案翻转目标（true=图案在右）。会启动平滑滑动动画。
+        ///
+        /// ⚠ 只在「目标变了」时启动，避免每帧重复触发。
+        /// ⚠ 用 EdgeAnimMs 作为时长（和贴边滑动一致，默认 180ms）。
+        /// </summary>
+        private void SetLogoFlip(bool onRight)
+        {
+            if (_logoOnRight == onRight) return;
+            _logoOnRight = onRight;
+
+            float target = onRight ? 1f : 0f;
+            int dur = Math.Max(0, _appearance.EdgeAnimMs);
+
+            if (dur <= 0 || !IsHandleCreated)
+            {
+                _logoFlipT = target;
+                Render.ResetFingerprint();
+                Invalidate();
+                return;
+            }
+
+            _logoFlipFrom = _logoFlipT;
+            _logoFlipTo = target;
+            _logoFlipStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _logoFlipDurMs = dur;
+            _logoAnimTimer.Stop();
+            _logoAnimTimer.Start();
+        }
+
+        /// <summary>翻转动画每帧：图案 x 位置插值 + 重绘。</summary>
+        private void OnLogoAnimTick(object sender, EventArgs e)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            double elapsed = now - _logoFlipStartMs;
+            double t = _logoFlipDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _logoFlipDurMs);
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+            _logoFlipT = (float)(_logoFlipFrom + (_logoFlipTo - _logoFlipFrom) * eased);
+            Render.ResetFingerprint();
+            Invalidate();
+
+            if (t >= 1.0)
+            {
+                _logoAnimTimer.Stop();
+                _logoFlipT = _logoFlipTo;
             }
         }
 
@@ -2425,6 +2484,9 @@ namespace StatusWidget
                 if (_edgeTimer != null) _edgeTimer.Dispose();
                 if (_edgeAnimTimer != null) _edgeAnimTimer.Stop();
                 if (_edgeAnimTimer != null) _edgeAnimTimer.Dispose();
+                // 图案翻转动画定时器
+                if (_logoAnimTimer != null) _logoAnimTimer.Stop();
+                if (_logoAnimTimer != null) _logoAnimTimer.Dispose();
                 // 展开/收起尺寸动画定时器
                 if (_sizeAnimTimer != null) _sizeAnimTimer.Stop();
                 if (_sizeAnimTimer != null) _sizeAnimTimer.Dispose();

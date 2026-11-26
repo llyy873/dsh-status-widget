@@ -1821,7 +1821,9 @@ namespace StatusWidget
                 for (int i = 0; i < segments.Count; i++)
                 {
                     var seg = segments[i];
-                    if (i > 0) cx += 14;
+                    // ⚠ 段间隔必须和 Render.DrawStatusHeader 一致（那里是 x += 10）
+                    //   之前这里是 14，导致每段错位 4px，点「进行中」右侧会误命中「完成」。
+                    if (i > 0) cx += 10;
                     int segStart = cx;
                     cx += dot + 6;
                     int labelW = (int)Math.Ceiling(g.MeasureString(seg.Label ?? "", titleFont).Width);

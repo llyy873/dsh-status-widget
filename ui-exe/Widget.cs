@@ -956,6 +956,18 @@ namespace StatusWidget
                 try { var old = Region; Region = null; if (old != null) old.Dispose(); } catch { }
             }
 
+
+            // ⚠ 强制窗口物理尺寸 = 逻辑尺寸 × DPI。
+            //   不设的话 125% DPI 下 WinForms 把 32 逻辑高缩成 26 物理（用户反馈"上下变小"）。
+            try
+            {
+                float sc = 1f;
+                using (var gg = CreateGraphics()) { sc = gg.DpiX / 96f; }
+                int logW = Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize;
+                int logH = _appearance.CollapsedHeight;
+                ForcePhysicalSize((int)Math.Round((double)logW * sc), (int)Math.Round((double)logH * sc));
+            }
+            catch { }
         }
         /// <summary>用 GraphicsPath 裁剪圆角（DWM 圆角失败时的回退）。</summary>
         private void ApplyRegionClip()

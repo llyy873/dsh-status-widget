@@ -1397,6 +1397,14 @@ namespace StatusWidget
         /// <summary>展开态状态段的起点（图案 32 + 按钮 22 + 间隙）</summary>
         private const int HeaderContentLeft = 32 + 8 + 22 + 10;   // = 72
 
+        // ── 顶部三块点击区（⚠ 之间留空隙，避免误触；绘制端 Render 用同样数值）──
+        /// <summary>鲸鱼点击区右边界（图案 32 宽，右侧留 4px 空隙）</summary>
+        private const int HeaderLogoHitRight = 32 + 4;             // = 36
+        /// <summary>箭头点击区左边界（箭头画在 40~62，左右各留 4px 空隙）</summary>
+        private const int ArrowHitLeft = 40 - 2;                   // = 38
+        /// <summary>箭头点击区右边界</summary>
+        private const int ArrowHitRight = 62 + 2;                  // = 64
+
         /// <summary>每行高度。</summary>
         private const int RowHeight = 28;
 
@@ -1582,16 +1590,21 @@ namespace StatusWidget
             // ── 状态行：横向判定（鲸鱼=收起 / 箭头=展开全部 / 状态筛选按钮）──
             if (e.Y >= 0 && e.Y < HeaderH())
             {
-                // 最左 32px 是鲸鱼图案：点它 = 收起展开态（用户要求）
-                if (e.X < HeaderLogoSize)
+                // ⚠ 三块点击区之间**留空隙**（用户反馈：鲸鱼/箭头/状态两两之间会误触）
+                //   点击区收窄到只覆盖实际图标，图标之间的间隙不响应。
+                if (e.X < HeaderLogoHitRight)
                 {
                     Collapse();
                     return;
                 }
-                // 鲸鱼之后到状态段起点之间是箭头按钮：展开/折叠全部工作区
-                if (e.X < HeaderContentLeft)
+                if (e.X >= ArrowHitLeft && e.X < ArrowHitRight)
                 {
                     ToggleAllWorkspaces();
+                    return;
+                }
+                // 图标之间/之后的空白：不响应（避免误触）
+                if (e.X < HeaderContentLeft)
+                {
                     return;
                 }
                 string stateKey = HitTestStateButton(e.X, e.Y);

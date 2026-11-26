@@ -404,12 +404,19 @@ namespace StatusWidget
             Rectangle logoRect = new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
             DrawLogo(g, logoRect, theme, 1f, logoColor);
 
-            // ── 收起按钮 [◀]（右移到图案之后）──
+            // ── 展开/折叠全部按钮 [⌄/⌃]（图案之后，留空隙）──
             int btnLeft = bounds.X + logoSize + 8;
             Rectangle btnRect = new Rectangle(btnLeft, bounds.Y + (bounds.Height - 20) / 2, 22, 20);
-            using (var btnBrush = new SolidBrush(Color.FromArgb(22, 20, 20, 20)))
+            // ⚠ 按钮要有明确的「块」感：淡底 + 淡边框，让用户看得出这是独立按钮
+            //   （用户反馈：鲸鱼/箭头/状态之间分界不清，容易误触）
+            using (var btnBrush = new SolidBrush(Color.FromArgb(26, 20, 20, 20)))
+            using (GraphicsPath btnPath = Theme.RoundedRect(btnRect, 4))
             {
-                g.FillRectangle(btnBrush, btnRect);
+                g.FillPath(btnBrush, btnPath);
+                using (var btnPen = new Pen(Color.FromArgb(28, 0, 0, 0), 1f))
+                {
+                    g.DrawPath(btnPen, btnPath);
+                }
             }
             using (var arrowPen = new Pen(theme.SecondaryTextColor, 1.6f))
             {

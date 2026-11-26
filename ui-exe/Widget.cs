@@ -1376,7 +1376,48 @@ namespace StatusWidget
         }
 
         /// <summary>
-        /// 该会话是否符合当前状态筛选。
+        /// 是否所有工作区都已展开（用于箭头方向 + toggle 判断）。
+        /// </summary>
+        private bool AllWorkspacesExpanded()
+        {
+            System.Collections.Generic.List<string> order;
+            System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets;
+            BuildBuckets(out order, out buckets);
+            if (order.Count == 0) return false;
+            foreach (string ws in order)
+            {
+                if (!_openWorkspaces.Contains(ws)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 展开/折叠全部工作区的会话（点箭头触发）。
+        ///
+        /// ⚠ 用户要求：点箭头展开全部工作区会话（不是收起展开态）；
+        ///   鲸鱼图案才是收起展开态。
+        /// </summary>
+        private void ToggleAllWorkspaces()
+        {
+            System.Collections.Generic.List<string> order;
+            System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<SessionView>> buckets;
+            BuildBuckets(out order, out buckets);
+
+            bool allExpanded = AllWorkspacesExpanded();
+            _openWorkspaces.Clear();
+            if (!allExpanded)
+            {
+                foreach (string ws in order) _openWorkspaces.Add(ws);
+            }
+
+            _hoverIndex = -1;
+            _scrollOffset = 0;
+            ResizeForCurrentLevel();
+            Render.ResetFingerprint();
+            Invalidate();
+            Update();
+            LogMsg("[widget] " + (allExpanded ? "折叠全部工作区" : "展开全部工作区（" + order.Count + " 个）"));
+        }
         ///
         /// ⚠ 空筛选 = 全部符合。
         /// </summary>
@@ -1485,18 +1526,19 @@ namespace StatusWidget
             // ── 展开态 ──
             HitResult hit = HitTestRow(e.Y);
 
-            // ── 状态行：横向判定（图案 / 收起按钮 / 状态筛选按钮）──
+            // ── 状态行：横向判定（鲸鱼=收起 / 箭头=展开全部 / 状态筛选按钮）──
             if (e.Y >= 0 && e.Y < ExpandedHeaderHeight)
             {
-                // 最左 32px 是图案区：点它没有操作（用户要求图案不参与点击）
+                // 最左 32px 是鲸鱼图案：点它 = 收起展开态（用户要求）
                 if (e.X < HeaderLogoSize)
                 {
+                    Collapse();
                     return;
                 }
-                // 图案之后到状态段起点之间是收起按钮区
+                // 鲸鱼之后到状态段起点之间是箭头按钮：展开/折叠全部工作区
                 if (e.X < HeaderContentLeft)
                 {
-                    Collapse();
+                    ToggleAllWorkspaces();
                     return;
                 }
                 string stateKey = HitTestStateButton(e.X, e.Y);

@@ -343,7 +343,22 @@ namespace StatusWidget
             // ── 顶部状态行（和收起态一样的多状态并行显示）──
             int headerH = StatusHeaderHeight;
             Rectangle headerRect = new Rectangle(bounds.X, bounds.Y, bounds.Width, headerH);
-            DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter);
+            // 是否全部工作区展开（决定箭头方向：⌃ 全部展开 / ⌄ 可展开）
+            bool allWsExpanded = false;
+            if (snap != null && snap.Sessions != null && snap.Sessions.Count > 0)
+            {
+                HashSet<string> wsSet = new HashSet<string>();
+                foreach (SessionView sv in snap.Sessions)
+                {
+                    wsSet.Add(string.IsNullOrWhiteSpace(sv.WorkspaceName) ? "__other__" : sv.WorkspaceName);
+                }
+                allWsExpanded = wsSet.Count > 0;
+                foreach (string w in wsSet)
+                {
+                    if (openWorkspaces == null || !openWorkspaces.Contains(w)) { allWsExpanded = false; break; }
+                }
+            }
+            DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter, allWsExpanded);
 
             // 完成徽标（展开态在卡片右上角 = 状态行右上角）
             if (badgeCount > 0) DrawBadge(g, headerRect, badgeCount, theme);
@@ -380,7 +395,7 @@ namespace StatusWidget
         /// ⚠ 可点击 → 收起胶囊（由 Widget 处理命中）。
         /// </summary>
         private static void DrawStatusHeader(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            HashSet<string> stateFilter)
+            HashSet<string> stateFilter, bool allExpanded)
         {
             int centerY = bounds.Y + bounds.Height / 2;
 
@@ -400,8 +415,18 @@ namespace StatusWidget
             {
                 int acx = btnRect.X + btnRect.Width / 2;
                 int acy = btnRect.Y + btnRect.Height / 2;
-                g.DrawLine(arrowPen, acx + 3, acy - 5, acx - 3, acy);
-                g.DrawLine(arrowPen, acx - 3, acy, acx + 3, acy + 5);
+                if (allExpanded)
+                {
+                    // ⌃ 朝上：当前全部展开，点它折叠全部
+                    g.DrawLine(arrowPen, acx - 5, acy + 3, acx, acy - 3);
+                    g.DrawLine(arrowPen, acx, acy - 3, acx + 5, acy + 3);
+                }
+                else
+                {
+                    // ⌄ 朝下：点它展开全部工作区
+                    g.DrawLine(arrowPen, acx - 5, acy - 3, acx, acy + 3);
+                    g.DrawLine(arrowPen, acx, acy + 3, acx + 5, acy - 3);
+                }
             }
 
             // 状态段起点（图案 + 按钮之后）
@@ -690,6 +715,17 @@ namespace StatusWidget
                         // 标题
                         string title = string.IsNullOrWhiteSpace(s.Title) ? "未命名会话" : s.Title;
                         int stextX = dotX + dot + 7;
+                        // 收藏星标（金色 ★，同步自 DSH 左侧栏 pin）
+                        if (s.Pinned)
+                        {
+                            using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
+                            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                            {
+                                g.DrawString("★", theme.TitleFont, starBrush,
+                                    new RectangleF(stextX, rowRect.Y, 14f, rowRect.Height), sf);
+                            }
+                            stextX += 14;
+                        }
                         int stextW = rowRect.Width - (stextX - rowRect.X) - 62;
                         if (stextW > 20)
                         {

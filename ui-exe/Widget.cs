@@ -1010,6 +1010,18 @@ namespace StatusWidget
                     _lastSnapshotAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     DetectTransitions(next);
                     _snapshot = next;
+
+                    // ⚠ 收起态宽度随状态内容变化：状态段变多/变长（如「进行中」变「完成」）时
+                    //   要重新算宽度，否则第二个状态会被截断（用户反馈）。
+                    if (!_expanded && !_sizeAnimTimer.Enabled)
+                    {
+                        int wantW = ComputeCollapsedWidth();
+                        if (wantW > 0 && Math.Abs(wantW - Width) > 2)
+                        {
+                            // 保持左上角不动（右边缘伸缩）
+                            AnimateTo(wantW, Height, Location);
+                        }
+                    }
                 }
                 else
                 {
@@ -2424,6 +2436,49 @@ namespace StatusWidget
         ///
         /// ⚠ 还原到展开前的位置尺寸（含拖动后的新位置）。
         /// </summary>
+        /// <summary>
+        /// 收起态宽度：按**当前状态段内容**自适应，保证「进行中 1 02:09 ● 完成」这类
+        /// 多状态都能完整显示（用户反馈：写死 192 时第二个状态被截断）。
+        /// </summary>
+        private int ComputeCollapsedWidth()
+        {
+            int logo = HeaderLogoSize;
+            int minW = Math.Max(_appearance.CollapsedMinWidth, 160) + logo;
+            int maxW = Math.Max(minW, _appearance.CollapsedMaxWidth + logo);
+            int contentW = 0;
+            try
+            {
+                using (var g = CreateGraphics())
+                {
+                    System.Collections.Generic.List<StatusSegment> segs =
+                        (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
+                    if (segs != null && segs.Count > 0)
+                    {
+                        contentW = Render.MeasureStatusSegments(g, _theme, _appearance, segs);
+                    }
+                    else
+                    {
+                        string txt = (_snapshot != null && _snapshot.Collapsed != null && _snapshot.Collapsed.Text != null)
+                            ? _snapshot.Collapsed.Text : "空闲";
+                        contentW = (int)Math.Ceiling(g.MeasureString(txt, _theme.TextFont).Width) + 20;
+                    }
+                    // 徽标（+N）占位
+                    int badge = CurrentBadgeCount();
+                    if (badge > 0)
+                    {
+                        string bt = "+" + badge;
+                        contentW += (int)Math.Ceiling(g.MeasureString(bt, _theme.TimerFont).Width) + 10;
+                    }
+                }
+            }
+            catch { contentW = 0; }
+
+            int want = logo + 4 + contentW + 8;
+            if (want < minW) want = minW;
+            if (want > maxW) want = maxW;
+            return want;
+        }
+
         private void Collapse()
         {
             _expanded = false;
@@ -2433,8 +2488,11 @@ namespace StatusWidget
 
             if (_hasCollapsedRect)
             {
-                // 展开前的位置尺寸
+                // 展开前的位置尺寸；宽度用**按当前状态内容自适应**的值
+                // （不能沿用展开前的旧宽度，否则状态变多时会被截断）
                 Rectangle target = _collapsedRect;
+                int dynW = ComputeCollapsedWidth();
+                if (dynW > 0) target.Width = dynW;
 
                 // ⚠ 展开态被拖过 → 收起时用**拖动后的左上角**（用户要求「拖动后更新位置」），
                 //   否则弹回原位等于拖动白费。
@@ -2451,7 +2509,7 @@ namespace StatusWidget
             else
             {
                 _expandedDragged = false;
-                AnimateTo(Math.Max(_appearance.CollapsedMinWidth, 160) + HeaderLogoSize, _appearance.CollapsedHeight, Location);
+                AnimateTo(ComputeCollapsedWidth(), _appearance.CollapsedHeight, Location);
             }
 
             LogMsg("[widget] 收起 → " + Width + "x" + Height + " @(" + Location.X + "," + Location.Y + ")");

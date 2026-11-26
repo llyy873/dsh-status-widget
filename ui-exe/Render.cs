@@ -806,16 +806,17 @@ namespace StatusWidget
                         }
 
                         // 收藏星标（金色 ★）：画在**状态点左边**。
-                        // ⚠ 星标位置**固定预留**（无论有没有收藏），这样所有会话行的
-                        //   状态点都在同一列、垂直对齐（用户要求）。
-                        const int StarSlotW = 14;
+                        // ⚠ 星标槽位**固定预留**（无论有没有收藏），保证所有会话行状态点对齐。
+                        // ⚠ 用户要求：往左移一点、做大一点。
+                        const int StarSlotW = 17;
                         if (s.Pinned)
                         {
                             using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
                             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                            using (var starFont = new Font(theme.TitleFont.FontFamily, theme.TitleFont.Size * 1.3f, FontStyle.Regular))
                             {
-                                g.DrawString("★", theme.TitleFont, starBrush,
-                                    new RectangleF(rowRect.X + 2, rowRect.Y, StarSlotW, rowRect.Height), sf);
+                                g.DrawString("★", starFont, starBrush,
+                                    new RectangleF(rowRect.X - 2, rowRect.Y, StarSlotW, rowRect.Height), sf);
                             }
                         }
 

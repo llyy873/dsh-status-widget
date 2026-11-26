@@ -191,12 +191,9 @@ namespace StatusWidget
                 : snap.Collapsed;
             Color stateColor = theme.ColorFor(collapsed.ColorKey);
 
-            // 背景 + 圆角
-            using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
-            {
-                g.FillPath(theme.BackgroundBrush, path);
-            }
-
+            // 背景：⚠ 填充**整个矩形**，圆角交给 DWM 窗口圆角裁剪。
+            //   这样圆角边缘只有 DWM 一层，不会出现「自绘圆角填充 vs 窗口底色」的抗锯齿细边。
+            g.FillRectangle(theme.BackgroundBrush, bounds);
             // ── DSH 鲸鱼图案（翻转动画：从左滑到右）──
             int logoSize = Math.Min(bounds.Height, 64);
             int logoLeftX = bounds.X;
@@ -418,12 +415,9 @@ namespace StatusWidget
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            // 背景 + 圆角
-            using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
-            {
-                g.FillPath(theme.BackgroundBrush, path);
-            }
-
+            // 背景：⚠ 填充**整个矩形**，圆角交给 DWM 窗口圆角裁剪。
+            //   这样圆角边缘只有 DWM 一层，不会出现「自绘圆角填充 vs 窗口底色」的抗锯齿细边。
+            g.FillRectangle(theme.BackgroundBrush, bounds);
             // ── 顶部状态行（和收起态一样的多状态并行显示）──
             // headerH：优先用外部传入的「收起态物理客户高」，视觉上和胶囊等高；否则回退常量
             int headerH = headerHeight > 0 ? headerHeight : StatusHeaderHeight;

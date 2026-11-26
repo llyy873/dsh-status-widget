@@ -258,6 +258,7 @@ namespace StatusWidget
                             view.StartedAt = GetNullableLong(d, "startedAt");
                             view.LastTurnMs = GetNullableLong(d, "lastTurnMs");
                             view.Truncated = GetBool(d, "truncated", false);
+                            view.Pinned = GetBool(d, "pinned", false);
 
                             Dictionary<string, object> ws = GetDict(d, "workspace");
                             if (ws != null) view.WorkspaceName = GetString(ws, "name", null);

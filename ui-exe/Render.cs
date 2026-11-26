@@ -703,9 +703,22 @@ namespace StatusWidget
                             }
                         }
 
-                        // 状态点
+                        // 收藏星标（金色 ★）：画在**状态点左边**（用户要求）
+                        int starW = 0;
+                        if (s.Pinned)
+                        {
+                            using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
+                            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                            {
+                                g.DrawString("★", theme.TitleFont, starBrush,
+                                    new RectangleF(rowRect.X + 2, rowRect.Y, 14f, rowRect.Height), sf);
+                            }
+                            starW = 14;
+                        }
+
+                        // 状态点（有星标时右移，给星标让位）
                         int dot = Math.Max(4, Math.Min(9, a.DotSize - 3));
-                        int dotX = rowRect.X + 4;
+                        int dotX = rowRect.X + 4 + starW;
                         int dotY = rowRect.Y + (rowRect.Height - dot) / 2;
                         using (var brush = new SolidBrush(theme.ColorFor(s.State)))
                         {
@@ -715,17 +728,6 @@ namespace StatusWidget
                         // 标题
                         string title = string.IsNullOrWhiteSpace(s.Title) ? "未命名会话" : s.Title;
                         int stextX = dotX + dot + 7;
-                        // 收藏星标（金色 ★，同步自 DSH 左侧栏 pin）
-                        if (s.Pinned)
-                        {
-                            using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
-                            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                            {
-                                g.DrawString("★", theme.TitleFont, starBrush,
-                                    new RectangleF(stextX, rowRect.Y, 14f, rowRect.Height), sf);
-                            }
-                            stextX += 14;
-                        }
                         int stextW = rowRect.Width - (stextX - rowRect.X) - 62;
                         if (stextW > 20)
                         {

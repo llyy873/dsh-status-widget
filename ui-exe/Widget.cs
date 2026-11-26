@@ -221,6 +221,17 @@ namespace StatusWidget
         /// <summary>翻转动画定时器（约 60fps）</summary>
         private System.Windows.Forms.Timer _logoAnimTimer;
 
+        // ── 整个胶囊镜像翻转（拖到屏幕左 1/3 触发，翻牌动画）──
+        /// <summary>目标：是否镜像（拖到左 1/3 = true）</summary>
+        private bool _mirrorTarget = false;
+        /// <summary>当前翻牌进度 0=正常 1=完全镜像</summary>
+        private float _mirrorT = 0f;
+        private float _mirrorFrom = 0f, _mirrorTo = 0f;
+        private long _mirrorStartMs = 0;
+        private int _mirrorDurMs = 0;
+        /// <summary>翻牌动画定时器（约 60fps）</summary>
+        private System.Windows.Forms.Timer _mirrorTimer;
+
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
         private readonly System.Windows.Forms.Timer _flashTimer;    // 1 个
@@ -346,6 +357,9 @@ namespace StatusWidget
             // 位置（记忆 or 默认右上角）
             RestorePosition();
 
+            // 初始镜像判断（如果上次就在左 1/3）
+            UpdateMirrorForPosition();
+
             // 写 lock
             WriteLock();
 
@@ -385,6 +399,11 @@ namespace StatusWidget
             _logoAnimTimer = new System.Windows.Forms.Timer();
             _logoAnimTimer.Interval = 16;
             _logoAnimTimer.Tick += OnLogoAnimTick;
+
+            // 整个胶囊镜像翻牌动画定时器（约 60fps）
+            _mirrorTimer = new System.Windows.Forms.Timer();
+            _mirrorTimer.Interval = 16;
+            _mirrorTimer.Tick += OnMirrorTick;
 
             // 展开/收起：尺寸动画定时器（约 60fps）
             _sizeAnimTimer = new System.Windows.Forms.Timer();
@@ -1216,6 +1235,22 @@ namespace StatusWidget
                 bounds = new Rectangle(0, 0, Width, Height);
             }
 
+            // ⚠ 整个胶囊镜像翻牌变换（拖到左 1/3 时）：
+            //   用水平缩放 |cos(πt)|（1→0→1，像卡片翻面）+ t≥0.5 时左右镜像。
+            //   绘制完成后 Restore，不影响其它。
+            System.Drawing.Drawing2D.GraphicsState gs = g.Save();
+            bool mirroring = _mirrorT > 0.001f;
+            if (mirroring)
+            {
+                float scaleX = (float)Math.Abs(Math.Cos(Math.PI * _mirrorT));
+                if (scaleX < 0.02f) scaleX = 0.02f;   // 避免 0 宽度
+                bool flip = _mirrorT >= 0.5f;         // 翻过一半后左右镜像
+                float cx = bounds.Width / 2f;
+                g.TranslateTransform(cx, 0);
+                g.ScaleTransform(flip ? -scaleX : scaleX, 1f);
+                g.TranslateTransform(-cx, 0);
+            }
+
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
             bool flashOn = _flashing && (_flashIndex % 2 == 0);
@@ -1235,8 +1270,12 @@ namespace StatusWidget
             }
             else
             {
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT);
+                // ⚠ 图案始终画在绘制坐标的左边；整体镜像靠上面的 Graphics 变换实现，
+                //   所以这里 logoFlipT 传 0（不再用「图案位置移到右边」那套）。
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), 0f);
             }
+
+            if (mirroring) g.Restore(gs);
         }
 
         // ══ 交互 ══════════════════════════════════════════════
@@ -1459,6 +1498,9 @@ namespace StatusWidget
 
                 // ⚠ 拖动结束 → 尝试贴边吸附（spec：拖到边缘松手即吸附）
                 TrySnapToEdge();
+                // ⚠ 拖动结束才判断镜像（拖动中每帧判断会因位置反馈抖动）：
+                //   中心在屏幕左 1/3 → 整个胶囊镜像（翻牌动画）
+                UpdateMirrorForPosition();
                 SavePosition();
                 return;
             }
@@ -1609,12 +1651,9 @@ namespace StatusWidget
                 _edgeSide = r.Side;
                 _snappedPos = r.SuggestedPosition;
                 if (Location != _snappedPos) Location = _snappedPos;
-                // ⚠ 贴左边缘 → 图案翻到右边（用户要求 B1）：
-                //   这样左边缘隐藏（露右侧）时能露出图案。展开态不翻转。
-                //   用 SetLogoFlip 启动平滑滑动动画（用户要求 C：要移动动画）。
-                SetLogoFlip(r.Side == Interact.EdgeSide.Left);
-                LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y
-                    + " 图案" + (_logoOnRight ? "翻转" : "正常"));
+                // ⚠ 贴边吸附：图案翻转已改为「整个胶囊镜像」（拖到左1/3触发），
+                //   这里只做吸附，不再单独翻转图案位置。
+                LogMsg("[edge] 吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y);
             }
             else
             {
@@ -1625,8 +1664,7 @@ namespace StatusWidget
                 _edgeSide = Interact.EdgeSide.None;
                 _edgeHidden = false;
                 _poppedOut = false;
-                // 移开边缘 → 图案平滑滑回左边
-                SetLogoFlip(false);
+                // 移开边缘：镜像状态由位置决定（UpdateMirrorForPosition 在拖动时已更新）
             }
         }
 
@@ -1752,6 +1790,70 @@ namespace StatusWidget
             {
                 _logoAnimTimer.Stop();
                 _logoFlipT = _logoFlipTo;
+            }
+        }
+
+        // ══ 整个胶囊镜像翻转（拖到屏幕左 1/3 触发）══════════════════════
+
+        /// <summary>
+        /// 根据窗口位置更新镜像状态：中心在屏幕**左 1/3** → 镜像。
+        ///
+        /// ⚠ 用户要求「拖到左屏幕三分之一处就翻转」。
+        /// </summary>
+        private void UpdateMirrorForPosition()
+        {
+            try
+            {
+                Rectangle wa = ScreenForWidget().WorkingArea;
+                int centerX = Location.X + Width / 2;
+                bool inLeftThird = centerX < (wa.Left + wa.Width / 3);
+                SetMirror(inLeftThird);
+            }
+            catch { }
+        }
+
+        /// <summary>设置镜像目标（true=镜像）。目标变了才启动翻牌动画。</summary>
+        private void SetMirror(bool on)
+        {
+            if (_mirrorTarget == on) return;
+            _mirrorTarget = on;
+
+            float target = on ? 1f : 0f;
+            int dur = Math.Max(0, _appearance.EdgeAnimMs);
+
+            if (dur <= 0 || !IsHandleCreated)
+            {
+                _mirrorT = target;
+                Render.ResetFingerprint();
+                Invalidate();
+                return;
+            }
+
+            _mirrorFrom = _mirrorT;
+            _mirrorTo = target;
+            _mirrorStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _mirrorDurMs = dur;
+            _mirrorTimer.Stop();
+            _mirrorTimer.Start();
+            LogMsg("[mirror] " + (on ? "镜像" : "正常") + "（翻牌动画）");
+        }
+
+        /// <summary>翻牌动画每帧。</summary>
+        private void OnMirrorTick(object sender, EventArgs e)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            double elapsed = now - _mirrorStartMs;
+            double t = _mirrorDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _mirrorDurMs);
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+            _mirrorT = (float)(_mirrorFrom + (_mirrorTo - _mirrorFrom) * eased);
+            Render.ResetFingerprint();
+            Invalidate();
+
+            if (t >= 1.0)
+            {
+                _mirrorTimer.Stop();
+                _mirrorT = _mirrorTo;
             }
         }
 

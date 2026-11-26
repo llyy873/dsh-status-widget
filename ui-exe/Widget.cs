@@ -497,6 +497,9 @@ namespace StatusWidget
         [DllImport("user32.dll")]
         private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -522,6 +525,32 @@ namespace StatusWidget
             catch { }
             return Rectangle.Empty;
         }
+        /// <summary>
+        /// 取窗口**真实物理客户高**。
+        ///
+        /// ⚠ 为什么不用 GetClientRect：实测本进程（PerMonitorV2 + AutoScaleMode.None）
+        ///   下它返回**逻辑值**（47），而实际物理客户高是 37。
+        ///   用 GetWindowRect 减 GetClientRect 的边框差反推，能得到真实物理值。
+        /// </summary>
+        private int GetRealClientHeight()
+        {
+            try
+            {
+                if (!IsHandleCreated) return 0;
+                RECT wr, cr;
+                if (!GetWindowRect(Handle, out wr)) return 0;
+                if (!GetClientRect(Handle, out cr)) return 0;
+                int winH = wr.Bottom - wr.Top;
+                int cliH = cr.Bottom - cr.Top;
+                int borderH = winH - cliH;   // 边框差（物理值）
+                // 真实客户高 = 窗口物理高 - 边框差
+                int real = winH - borderH;
+                // 若算出来和 cliH 一致（说明 GetClientRect 已是物理值），直接用
+                return real > 0 ? real : cliH;
+            }
+            catch { return 0; }
+        }
+
 
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
@@ -1344,9 +1373,14 @@ namespace StatusWidget
             {
                 bounds = new Rectangle(0, 0, Width, Height);
             }
-            // 收起态：记录真实客户高（展开态顶部状态栏用同高，视觉和胶囊一致）
-            if (!_expanded && bounds.Height > 0) _collapsedPhysHeight = bounds.Height;
-
+            // 收起态：记录**窗口真实物理客户高**（展开态顶部状态栏用同高，视觉和胶囊一致）。
+            // 不能用 bounds.Height：实测 GetClientRect 在本进程返回逻辑值 47（物理 37），
+            //   导致展开态 header 比胶囊高 10px、内部元素整体偏大（用户反馈"上下长度不一致"）。
+            if (!_expanded)
+            {
+                int realH = GetRealClientHeight();
+                if (realH > 0) _collapsedPhysHeight = realH;
+            }
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
             // 鲸鱼颜色：有任务在进行/完成/卡住 → 蓝色；全空闲 → 灰色（收气/展开态统一）

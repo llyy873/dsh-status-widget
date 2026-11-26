@@ -722,7 +722,7 @@ namespace StatusWidget
 
         // ════════════════════════════════════════════════════════════════
         //  [7] 展开态 · 手风琴列表
-    //  工作区分组 + 会话行（状态点/标题/时长）
+        //  工作区分组 + 会话行（星标/状态点/标题/时长）
         // ════════════════════════════════════════════════════════════════
 
         /// <summary>
@@ -881,10 +881,8 @@ namespace StatusWidget
                         }
 
                         // 状态点（固定列，保证对齐）
-                        // ⚠ 会话行状态点比状态栏的小一号（视觉层级），但上限从 11 提到 14，
-                        //   否则字号放大后圆点显得太小、和文字不协调。
                         int dot = Math.Max(6, Math.Min(14, a.DotSize - 1));
-                        int dotX = rowRect.X + 4;   // 状态点直接贴左（无星标槽位）
+                        int dotX = rowRect.X + 4;   // plain 版无星标槽位，状态点直接贴左
                         int dotY = rowRect.Y + (rowRect.Height - dot) / 2;
                         using (var brush = new SolidBrush(theme.ColorFor(s.State)))
                         {

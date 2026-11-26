@@ -303,29 +303,58 @@ namespace StatusWidget
         /// <summary>
         /// 画文件夹图标（描边风格，模仿 DSH 左侧栏）。
         ///
-        /// 形状：左上有一个"标签"凸起，主体是圆角矩形。
-        /// 已展开用橙色描边，未展开用灰色描边。
+        /// 折叠态：闭合文件夹（主体 + 左上标签）
+        /// 展开态：**打开的文件夹**（后板 + 前板下移，中间露出「文件」）—— 对齐 DSH 左侧栏展开样式
         /// </summary>
-        private static void DrawFolderIcon(Graphics g, int x, int y, int w, int h, Color color)
+        private static void DrawFolderIcon(Graphics g, int x, int y, int w, int h, Color color, bool isOpen)
         {
             try
             {
                 using (var pen = new Pen(color, 1.4f))
                 {
-                    // 底部主体（圆角矩形，占下方 3/4）
-                    int bodyTop = y + 3;
-                    int bodyH = h - 3;
-                    using (GraphicsPath body = Theme.RoundedRect(new Rectangle(x, bodyTop, w, bodyH), 2))
+                    if (!isOpen)
                     {
-                        g.DrawPath(pen, body);
+                        // ── 折叠：闭合文件夹 ──
+                        int bodyTop = y + 3;
+                        int bodyH = h - 3;
+                        using (GraphicsPath body = Theme.RoundedRect(new Rectangle(x, bodyTop, w, bodyH), 2))
+                        {
+                            g.DrawPath(pen, body);
+                        }
+                        // 左上标签
+                        int tabW = (int)Math.Round(w * 0.45);
+                        g.DrawLine(pen, x + 1, bodyTop, x + 1, y + 1);
+                        g.DrawLine(pen, x + 1, y + 1, x + tabW, y + 1);
+                        g.DrawLine(pen, x + tabW, y + 1, x + tabW + 2, bodyTop);
                     }
+                    else
+                    {
+                        // ── 展开：打开的文件夹 ──
+                        // ① 后板（上半，稍微斜切的梯形感用矩形近似）
+                        int backTop = y + 2;
+                        int backH = (int)Math.Round(h * 0.42);
+                        using (GraphicsPath back = Theme.RoundedRect(new Rectangle(x, backTop, w, backH), 2))
+                        {
+                            g.DrawPath(pen, back);
+                        }
+                        // 后板左上标签
+                        int tabW = (int)Math.Round(w * 0.45);
+                        g.DrawLine(pen, x + 1, backTop, x + 1, y);
+                        g.DrawLine(pen, x + 1, y, x + tabW, y);
+                        g.DrawLine(pen, x + tabW, y, x + tabW + 2, backTop);
 
-                    // 左上标签（小凸起，画在主体上边）
-                    // 从 x 到 x+w*0.45，高度 3px
-                    int tabW = (int)Math.Round(w * 0.45);
-                    g.DrawLine(pen, x + 1, bodyTop, x + 1, y + 1);
-                    g.DrawLine(pen, x + 1, y + 1, x + tabW, y + 1);
-                    g.DrawLine(pen, x + tabW, y + 1, x + tabW + 2, bodyTop);
+                        // ② 前板（下半，略窄，表现"打开"）
+                        int frontTop = backTop + backH - 1;
+                        int frontH = h - (frontTop - y);
+                        if (frontH > 2)
+                        {
+                            int inset = 1;
+                            using (GraphicsPath front = Theme.RoundedRect(new Rectangle(x + inset, frontTop, w - inset * 2, frontH), 2))
+                            {
+                                g.DrawPath(pen, front);
+                            }
+                        }
+                    }
                 }
             }
             catch { }
@@ -692,7 +721,7 @@ namespace StatusWidget
                     // 文件夹图标（和 DSH 左侧栏一致：描边风格）
                     // 已展开用橙色，未展开用灰色
                     Color iconColor = isOpen ? Color.FromArgb(232, 163, 61) : Color.FromArgb(150, 150, 160);
-                    DrawFolderIcon(g, wsRect.X + 6, wsRect.Y + (wsRect.Height - 12) / 2, 13, 12, iconColor);
+                    DrawFolderIcon(g, wsRect.X + 6, wsRect.Y + (wsRect.Height - 12) / 2, 13, 12, iconColor, isOpen);
 
                     // 工作区名
                     string display = ws == "__other__" ? "其它" : ws;

@@ -126,6 +126,14 @@ namespace StatusWidget
         ///   而 WAV 用 SoundPlayer 播放**完全可靠**（实测通过）。
         ///   所以 mp3/wma 直接返回 false，由调用方退回默认提示音。
         /// </summary>
+        /// <summary>
+        /// 播放导入的音频文件（**支持音量**）。
+        ///
+        /// ⚠ 只支持 WAV：本机无 MP3 解码器（MCI rc=266 / WMP 卡 Transitioning / MF 转码失败）。
+        /// ⚠ SoundPlayer 本身不支持音量，所以这里**自己缩放 PCM 振幅**：
+        ///   读 WAV → 定位 data chunk → 把每个采样乘以 volume → 内存流播放。
+        ///   最终听到的音量 = 插件 volume × 系统音量（是相对百分比，不改系统音量）。
+        /// </summary>
         private static bool PlayAudioFile(string fileName, double volume)
         {
             try
@@ -138,12 +146,21 @@ namespace StatusWidget
 
                 if (ext == ".wav")
                 {
-                    // SoundPlayer 不支持音量，按原音量播（可靠）
-                    using (var player = new SoundPlayer(full))
+                    byte[] raw = File.ReadAllBytes(full);
+                    byte[] scaled = ScaleWavVolume(raw, volume);
+                    if (scaled == null)
+                    {
+                        // 缩放失败（格式不认识）→ 原样播，至少能出声
+                        Diag("wav 音量缩放失败，按原音量播: " + fileName);
+                        using (var p0 = new SoundPlayer(full)) { p0.PlaySync(); }
+                        return true;
+                    }
+                    using (var ms = new MemoryStream(scaled))
+                    using (var player = new SoundPlayer(ms))
                     {
                         player.PlaySync();
                     }
-                    Diag("wav 播放完成: " + fileName);
+                    Diag("wav 播放完成（音量 " + Math.Round(volume * 100) + "%）: " + fileName);
                     return true;
                 }
 
@@ -155,6 +172,122 @@ namespace StatusWidget
             {
                 Diag("播放异常: " + ex.Message);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 按比例缩放 WAV 的 PCM 振幅（实现音量控制）。
+        ///
+        /// 支持：PCM 16bit（最常见）、PCM 8bit、PCM 24bit、PCM 32bit float。
+        /// 不支持：压缩格式（ADPCM 等）→ 返回 null 让调用方原样播。
+        ///
+        /// ⚠ 只改 data chunk 里的采样，不动头部（头部含格式信息，改了会播不出来）。
+        /// </summary>
+        private static byte[] ScaleWavVolume(byte[] wav, double volume)
+        {
+            try
+            {
+                if (wav == null || wav.Length < 44) return null;
+                // 校验 RIFF/WAVE
+                if (wav[0] != (byte)'R' || wav[1] != (byte)'I' || wav[2] != (byte)'F' || wav[3] != (byte)'F') return null;
+                if (wav[8] != (byte)'W' || wav[9] != (byte)'A' || wav[10] != (byte)'V' || wav[11] != (byte)'E') return null;
+
+                // 解析 fmt chunk 拿 bitDepth / format
+                int pos = 12;
+                int bitDepth = 16;
+                int audioFormat = 1;   // 1=PCM, 3=IEEE float
+                int dataOffset = -1;
+                int dataSize = 0;
+
+                while (pos + 8 <= wav.Length)
+                {
+                    string chunkId = "" + (char)wav[pos] + (char)wav[pos + 1] + (char)wav[pos + 2] + (char)wav[pos + 3];
+                    int chunkSize = wav[pos + 4] | (wav[pos + 5] << 8) | (wav[pos + 6] << 16) | (wav[pos + 7] << 24);
+                    if (chunkSize < 0 || pos + 8 + chunkSize > wav.Length) break;
+
+                    if (chunkId == "fmt ")
+                    {
+                        if (chunkSize >= 16)
+                        {
+                            audioFormat = wav[pos + 8] | (wav[pos + 9] << 8);
+                            bitDepth = wav[pos + 22] | (wav[pos + 23] << 8);
+                        }
+                    }
+                    else if (chunkId == "data")
+                    {
+                        dataOffset = pos + 8;
+                        dataSize = chunkSize;
+                        break;
+                    }
+                    pos += 8 + chunkSize + (chunkSize % 2);   // chunk 按 2 字节对齐
+                }
+
+                if (dataOffset < 0 || dataSize <= 0) return null;
+                // 只处理未压缩 PCM / float
+                if (audioFormat != 1 && audioFormat != 3) return null;
+
+                double v = Math.Max(0.0, Math.Min(1.0, volume));
+                if (v >= 0.999) return wav;   // 100% 不用处理
+
+                byte[] result = (byte[])wav.Clone();
+                int end = Math.Min(wav.Length, dataOffset + dataSize);
+
+                if (bitDepth == 16)
+                {
+                    for (int i = dataOffset; i + 1 < end; i += 2)
+                    {
+                        short s = (short)(wav[i] | (wav[i + 1] << 8));
+                        int ns = (int)Math.Round(s * v);
+                        if (ns > 32767) ns = 32767;
+                        if (ns < -32768) ns = -32768;
+                        result[i] = (byte)(ns & 0xFF);
+                        result[i + 1] = (byte)((ns >> 8) & 0xFF);
+                    }
+                }
+                else if (bitDepth == 8)
+                {
+                    // 8bit PCM 是无符号（0..255，中心 128）
+                    for (int i = dataOffset; i < end; i++)
+                    {
+                        int s = wav[i] - 128;
+                        int ns = (int)Math.Round(s * v) + 128;
+                        if (ns > 255) ns = 255;
+                        if (ns < 0) ns = 0;
+                        result[i] = (byte)ns;
+                    }
+                }
+                else if (bitDepth == 24)
+                {
+                    for (int i = dataOffset; i + 2 < end; i += 3)
+                    {
+                        int s = wav[i] | (wav[i + 1] << 8) | (wav[i + 2] << 16);
+                        if ((s & 0x800000) != 0) s |= unchecked((int)0xFF000000);   // 符号扩展
+                        int ns = (int)Math.Round(s * v);
+                        result[i] = (byte)(ns & 0xFF);
+                        result[i + 1] = (byte)((ns >> 8) & 0xFF);
+                        result[i + 2] = (byte)((ns >> 16) & 0xFF);
+                    }
+                }
+                else if (bitDepth == 32 && audioFormat == 3)
+                {
+                    for (int i = dataOffset; i + 3 < end; i += 4)
+                    {
+                        float f = BitConverter.ToSingle(wav, i);
+                        float nf = f * (float)v;
+                        byte[] nb = BitConverter.GetBytes(nf);
+                        result[i] = nb[0]; result[i + 1] = nb[1]; result[i + 2] = nb[2]; result[i + 3] = nb[3];
+                    }
+                }
+                else
+                {
+                    return null;   // 不认识的位深 → 原样播
+                }
+
+                return result;
+            }
+            catch
+            {
+                return null;
             }
         }
 

@@ -2154,8 +2154,13 @@ namespace StatusWidget
             double elapsed = now - _sizeAnimStartMs;
             double t = _sizeAnimDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _sizeAnimDurMs);
 
-            // easeOutCubic
-            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+            // 缓动：
+            //  · 展开（变大）→ easeOutQuint（1-(1-t)^5）：快速展开 + 柔和收尾，更丝滑有弹性感
+            //  · 收起（变小）→ easeOutCubic：收得利落
+            bool expanding = (_sizeToW >= _sizeFromW) && (_sizeToH >= _sizeFromH);
+            double eased = expanding
+                ? 1.0 - Math.Pow(1.0 - t, 5.0)
+                : 1.0 - Math.Pow(1.0 - t, 3.0);
 
             int w = (int)Math.Round(_sizeFromW + (_sizeToW - _sizeFromW) * eased);
             int h = (int)Math.Round(_sizeFromH + (_sizeToH - _sizeFromH) * eased);

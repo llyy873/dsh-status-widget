@@ -1282,7 +1282,7 @@ namespace StatusWidget
             {
                 Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex,
                     _openWorkspaces, _scrollOffset, _stateFilter, CurrentBadgeCount(),
-                    _recentlyDoneIds, flashOn, 0, logoColor);
+                    _recentlyDoneIds, flashOn, _collapsedPhysHeight, logoColor);
             }
             else
             {
@@ -2155,7 +2155,9 @@ namespace StatusWidget
             //   这里把「物理需求高度」× DpiScale 换成逻辑像素，保证物理上放得下所有行。
             float dpiScale = 1f;
             try { using (var gg2 = CreateGraphics()) { dpiScale = gg2.DpiX / 96f; } } catch { }
-            int desiredHeight = (int)Math.Round((ExpandedHeaderHeight + Math.Max(1, rows) * RowHeight + RowPadding * 2) * dpiScale);
+            // header 用「实际收起态客户高」（和胶囊等高），并按 DPI 补偿窗口高度，保证所有行仍显示
+            int headerEff = _collapsedPhysHeight > 0 ? _collapsedPhysHeight : ExpandedHeaderHeight;
+            int desiredHeight = (int)Math.Round((headerEff + Math.Max(1, rows) * RowHeight + RowPadding * 2) * dpiScale);
             int maxHeight = wa.Height - 40;
             int h = Math.Min(desiredHeight, maxHeight);
 

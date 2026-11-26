@@ -1073,8 +1073,14 @@ namespace StatusWidget
                     bool memChanged = nextSettings.MemCheckMs != _appearance.MemCheckMs;
                     bool powerChanged = nextSettings.FullscreenCheckMs != _appearance.FullscreenCheckMs;
                     bool animChanged = nextSettings.ExpandAnimMs != _appearance.ExpandAnimMs;
+                    // ⚠ 字号变化 → 行高/内边距都变（RowHeight = fontSize*2.4），
+                    //   必须重算展开态窗口尺寸，否则内容被裁、点击区错位。
+                    bool fontChanged = nextSettings.FontSize != _appearance.FontSize
+                        || !string.Equals(nextSettings.FontFamily, _appearance.FontFamily);
 
                     _appearance = nextSettings;
+                    
+                    // 字号/字体变了：重建主题 + 重算布局
 
                     if (pollChanged)
                     {
@@ -1094,6 +1100,13 @@ namespace StatusWidget
                         // 动画时长在 AnimateTo 里每次读，不需要改 Interval
                     }
                     RebuildTheme();
+
+                    // ⚠ 字号变了：行高跟着变（RowHeight = fontSize × 2.4），
+                    //   必须重算展开态尺寸，否则列表底部被裁、点击区错位。
+                    if (fontChanged && _expanded && !_sizeAnimTimer.Enabled)
+                    {
+                        ResizeForCurrentLevel();
+                    }
                 }
 
                 // 读快照

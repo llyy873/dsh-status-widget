@@ -649,7 +649,7 @@ window.__ModuleLoader__.load({
             v => patch({ expanded: { width: v } })),
           stepper(dict.maxRows, expanded.maxRows ?? 5, 1, 20, dict.rowUnit,
             v => patch({ expanded: { maxRows: v } })),
-          stepper(dict.fontSize, s.fontSize ?? 12, 10, 22, dict.px,
+          stepper(dict.fontSize, s.fontSize ?? 15, 10, 22, dict.px,
             v => patch({ fontSize: v })),
           stepper(dict.expandAnimMs, expanded.animMs ?? 200, 0, 500, dict.ms,
             v => patch({ expanded: { animMs: v } })),
@@ -817,7 +817,36 @@ window.__ModuleLoader__.load({
       }, text)
     }
 
-    function stepper(label, value, min, max, unit, onChange) {
+    /**
+     * 数字步进器（− 数字 +）。
+     *
+     * ⚠ 长按连续调整：单击 ±1，按住 400ms 后每 80ms 连续 ±1，
+     *   避免"字号从 10 调到 22 要点 12 次"。
+     * ⚠ 用 React 组件（内部有 useState/useRef/timer），不能是普通函数。
+     */
+    function Stepper({ label, value, min, max, unit, onChange }) {
+      const holdRef = React.useRef(null)
+      const repeatRef = React.useRef(null)
+
+      const stop = React.useCallback(() => {
+        if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
+        if (repeatRef.current) { clearInterval(repeatRef.current); repeatRef.current = null }
+      }, [])
+
+      React.useEffect(() => stop, [stop])
+
+      const step = (dir) => {
+        const next = Math.max(min, Math.min(max, value + dir))
+        if (next !== value) onChange(next)
+      }
+
+      const startHold = (dir) => {
+        step(dir)
+        holdRef.current = setTimeout(() => {
+          repeatRef.current = setInterval(() => step(dir), 80)
+        }, 400)
+      }
+
       return h('div', { style: ROW, key: label },
         h('div', { style: ROW_TEXT }, label),
         h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
@@ -825,18 +854,29 @@ window.__ModuleLoader__.load({
             type: 'button',
             style: { ...BTN, opacity: value <= min ? 0.35 : 1 },
             disabled: value <= min,
-            onClick: () => onChange(Math.max(min, value - 1)),
+            onMouseDown: () => startHold(-1),
+            onMouseUp: stop,
+            onMouseLeave: stop,
+            onClick: () => {},   // 按下已处理，避免重复
           }, '−'),
           h('span', { style: VALUE }, String(value)),
           h('button', {
             type: 'button',
             style: { ...BTN, opacity: value >= max ? 0.35 : 1 },
             disabled: value >= max,
-            onClick: () => onChange(Math.min(max, value + 1)),
+            onMouseDown: () => startHold(1),
+            onMouseUp: stop,
+            onMouseLeave: stop,
+            onClick: () => {},
           }, '+'),
           h('span', { style: { fontSize: 12, opacity: 0.6, minWidth: 16 } }, unit),
         ),
       )
+    }
+
+    /** 生成步进器元素（供 group 用）。 */
+    function stepper(label, value, min, max, unit, onChange) {
+      return h(Stepper, { key: label, label, value, min, max, unit, onChange })
     }
 
     /**

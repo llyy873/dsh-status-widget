@@ -192,12 +192,6 @@ namespace StatusWidget
             using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
             {
                 g.FillPath(theme.BackgroundBrush, path);
-                // ⚠ 只画**一条**统一的浅灰细边框（不用状态色，避免绿/红框看着脏）
-                //   同时 DWM 系统边框已在 OnHandleCreated 里关掉，保证全窗只有这一条框。
-                using (var edgePen = new Pen(Color.FromArgb(38, 0, 0, 0), 1f))
-                {
-                    g.DrawPath(edgePen, path);
-                }
             }
 
             // ── DSH 鲸鱼图案（翻转动画：从左滑到右）──
@@ -365,11 +359,6 @@ namespace StatusWidget
             using (GraphicsPath path = Theme.RoundedRect(bounds, a.CornerRadius))
             {
                 g.FillPath(theme.BackgroundBrush, path);
-                // ⚠ 只画一条统一浅灰细边框（和收起态一致；DWM 系统边框已关）
-                using (var edgePen = new Pen(Color.FromArgb(38, 0, 0, 0), 1f))
-                {
-                    g.DrawPath(edgePen, path);
-                }
             }
 
             // ── 顶部状态行（和收起态一样的多状态并行显示）──

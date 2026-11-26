@@ -239,24 +239,21 @@ namespace StatusWidget
                 var oldMode = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 try { g.DrawImage(img, rect); }
-                catch { /* 画失败就只画边框 */ }
+                catch { }
                 g.InterpolationMode = oldMode;
             }
             else
             {
-                // 兜底：画个深色方块（图标资源异常时也不留空白）
+                // 兜底：画个深色鲸鱼形状的占位（图标资源异常时不留空白）
                 using (var b = new SolidBrush(Color.FromArgb(46, 50, 58)))
                 {
-                    g.FillRectangle(b, rect);
+                    var inner = new Rectangle(
+                        rect.X + rect.Width / 6, rect.Y + rect.Height / 6,
+                        rect.Width * 2 / 3, rect.Height * 2 / 3);
+                    g.FillEllipse(b, inner);
                 }
             }
-
-            // 固定深灰边框（用户定 B：不跟状态变）
-            using (var pen = new Pen(Color.FromArgb(0x4A, 0x4A, 0x4A), 1f))
-            using (GraphicsPath path = Theme.RoundedRect(rect, 5))
-            {
-                g.DrawPath(pen, path);
-            }
+            // ⚠ 用户要求「不要多余方框」：去白底后只留鲸鱼剪影，不画任何边框。
         }
 
         /// <summary>算徽标宽度（「+N」胶囊）。</summary>

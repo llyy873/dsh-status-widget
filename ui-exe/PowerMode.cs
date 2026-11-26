@@ -106,6 +106,7 @@ namespace StatusWidget
         /// </summary>
         private static readonly HashSet<string> NeverGameNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            // 自有/开发工具
             "DeepSeek Harness",
             "msedgewebview2",
             "Widget",
@@ -113,6 +114,26 @@ namespace StatusWidget
             "devenv",
             "WindowsTerminal",
             "explorer",
+
+            // 截图/录屏工具（用户反馈：QQ 截图时胶囊会消失 5 秒）
+            // 这些工具会短暂全屏，被误判成 game 导致胶囊隐藏，必须排除。
+            "QQ",
+            "QQLive",
+            "QQMusic",
+            "WeChat",
+            "Weixin",
+            "Snipaste",
+            "SnippingTool",
+            "ScreenClippingHost",
+            "PixPin",
+            "FastStoneCapture",
+            "ShareX",
+            "obs64",
+            "obs32",
+
+            // 输入法/覆盖层（会短暂抢前台）
+            "TextInputHost",
+            "ctfmon",
         };
 
         /// <summary>前台窗口信息</summary>

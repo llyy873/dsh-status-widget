@@ -210,6 +210,11 @@ namespace StatusWidget
         /// <summary>game 模式隐藏前的可见状态（恢复时还原）</summary>
         private bool _hiddenByGameMode = false;
 
+        /// <summary>game 模式开始时间（用于去抖：瞬时全屏不隐藏胶囊）。</summary>
+        private long _gameModeSince = 0;
+        /// <summary>game 模式去抖时长：必须持续这么久才真正隐藏（防截图等瞬时全屏）。</summary>
+        private const int GameDebounceMs = 1500;
+
         /// <summary>
         /// 贴边露出宽度覆盖（0 = 用配置 EdgePeekPx）。
         ///
@@ -744,7 +749,10 @@ namespace StatusWidget
                     break;
 
                 case PowerMode.Game:
-                    hideWindow = true;             // 不弹胶囊
+                    // ⚠ 去抖：瞬时全屏（QQ 截图/录屏等）不隐藏胶囊，必须持续 GameDebounceMs
+                    long nowGame = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (_gameModeSince == 0) _gameModeSince = nowGame;
+                    hideWindow = (nowGame - _gameModeSince) >= GameDebounceMs;
                     volumeScale = Math.Max(0, Math.Min(1, _appearance.GameVolumeScale));
                     pollMs = Math.Max(_appearance.PollMs, 2000);
                     break;
@@ -760,6 +768,7 @@ namespace StatusWidget
                     break;
 
                 default:   // normal
+                    _gameModeSince = 0;   // 离开 game → 重置去抖计时
                     break;
             }
 

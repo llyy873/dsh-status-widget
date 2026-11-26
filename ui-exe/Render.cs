@@ -503,9 +503,22 @@ namespace StatusWidget
                 bounds.Width,
                 Math.Max(0, bounds.Height - headerH));
 
-            if (snap == null || snap.Sessions.Count == 0)
+            // 空状态判断：① 完全没会话 ② 有筛选但筛选后无匹配会话
+            // ⚠ 之前只判断 ①，导致筛选无结果时列表区一片空白（用户不知道发生了什么）
+            bool hasFilter = stateFilter != null && stateFilter.Count > 0;
+            bool noneAfterFilter = false;
+            if (snap != null && snap.Sessions != null && snap.Sessions.Count > 0 && hasFilter)
             {
-                DrawEmpty(g, listRect, theme, stateFilter != null && stateFilter.Count > 0);
+                noneAfterFilter = true;
+                foreach (SessionView sv in snap.Sessions)
+                {
+                    if (sv != null && stateFilter.Contains(sv.State)) { noneAfterFilter = false; break; }
+                }
+            }
+
+            if (snap == null || snap.Sessions == null || snap.Sessions.Count == 0 || noneAfterFilter)
+            {
+                DrawEmpty(g, listRect, theme, hasFilter);
                 return;
             }
 

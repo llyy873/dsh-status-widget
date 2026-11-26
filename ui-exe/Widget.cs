@@ -1395,15 +1395,35 @@ namespace StatusWidget
         private const int HeaderLogoSize = 32;
 
         /// <summary>展开态状态段的起点（图案 32 + 按钮 22 + 间隙）</summary>
-        private const int HeaderContentLeft = 32 + 8 + 22 + 10;   // = 72
 
-        // ── 顶部三块点击区（⚠ 之间留空隙，避免误触；绘制端 Render 用同样数值）──
-        /// <summary>鲸鱼点击区右边界（图案 32 宽，右侧留 4px 空隙）</summary>
-        private const int HeaderLogoHitRight = 32 + 4;             // = 36
-        /// <summary>箭头点击区左边界（箭头画在 40~62，左右各留 4px 空隙）</summary>
-        private const int ArrowHitLeft = 40 - 2;                   // = 38
-        /// <summary>箭头点击区右边界</summary>
-        private const int ArrowHitRight = 62 + 2;                  // = 64
+        // ── 顶部三块点击区（⚠ 必须和 Render.DrawStatusHeader 的动态布局一致！）──
+        //
+        // ⚠ 历史 bug：Render 里 logoSize = Math.Min(bounds.Height, 64) 是**动态**的
+        //   （展开态 header 高 37 → logoSize=37 → 箭头画在 45~67），
+        //   但这里曾用固定常量 38~64 → 右侧 64~67 落到状态区，用户"要向左点才点到箭头"。
+        //   现在统一由下面的方法按同一公式算。
+
+        /// <summary>展开态 header 里鲸鱼图案的边长（和 Render 一致：min(header高, 64)）。</summary>
+        private int HeaderLogoW() { return Math.Min(HeaderH(), 64); }
+
+
+        /// <summary>鲸鱼点击区右边界（图案右边 + 4px 空隙）。</summary>
+        private int HeaderLogoHitRight() { return HeaderLogoW() + 4; }
+
+        /// <summary>箭头按钮绘制左边界（图案 + 8，和 Render 的 btnLeft 一致）。</summary>
+        private int ArrowBtnLeft() { return HeaderLogoW() + 8; }
+
+        /// <summary>箭头按钮绘制右边界（btnLeft + 22 宽）。</summary>
+        private int ArrowBtnRight() { return ArrowBtnLeft() + 22; }
+
+        /// <summary>箭头点击区左边界（按钮左边 - 2px 容差）。</summary>
+        private int ArrowHitLeft() { return ArrowBtnLeft() - 2; }
+
+        /// <summary>箭头点击区右边界（按钮右边 + 2px 容差）。</summary>
+        private int ArrowHitRight() { return ArrowBtnRight() + 2; }
+
+        /// <summary>状态段起点（箭头右边 + 10，和 Render 的 contentLeft 一致）。</summary>
+        private int HeaderContentLeft() { return ArrowBtnRight() + 10; }
 
         /// <summary>每行高度。</summary>
         private const int RowHeight = 28;
@@ -1557,6 +1577,7 @@ namespace StatusWidget
         {
             base.OnMouseUp(e);
 
+
             bool wasDragging = _dragging;
             _dragging = false;
             _pressed = false;
@@ -1588,26 +1609,29 @@ namespace StatusWidget
             HitResult hit = HitTestRow(e.Y);
 
             // ── 状态行：横向判定（鲸鱼=收起 / 箭头=展开全部 / 状态筛选按钮）──
-            if (e.Y >= 0 && e.Y < HeaderH())
+            // ⚠ 鼠标事件是逻辑坐标，绘制是物理坐标 → 先转换再用（否则整体错位）
+            int px = e.X;
+            int py = e.Y;
+
+            if (py >= 0 && py < HeaderH())
             {
-                // ⚠ 三块点击区之间**留空隙**（用户反馈：鲸鱼/箭头/状态两两之间会误触）
-                //   点击区收窄到只覆盖实际图标，图标之间的间隙不响应。
-                if (e.X < HeaderLogoHitRight)
+                // 三块点击区都按**绘制用的同一公式**动态算
+                if (px < HeaderLogoHitRight())
                 {
                     Collapse();
                     return;
                 }
-                if (e.X >= ArrowHitLeft && e.X < ArrowHitRight)
+                if (px >= ArrowHitLeft() && px < ArrowHitRight())
                 {
                     ToggleAllWorkspaces();
                     return;
                 }
                 // 图标之间/之后的空白：不响应（避免误触）
-                if (e.X < HeaderContentLeft)
+                if (px < HeaderContentLeft())
                 {
                     return;
                 }
-                string stateKey = HitTestStateButton(e.X, e.Y);
+                string stateKey = HitTestStateButton(px, py);
                 if (stateKey != null)
                 {
                     hit = new HitResult { kind = "state", stateKey = stateKey };
@@ -2007,7 +2031,7 @@ namespace StatusWidget
         {
             if (y < 0 || y >= HeaderH()) return null;
             // 最左是图案(32)，然后收起按钮，状态按钮从 HeaderContentLeft(72) 开始
-            if (x < HeaderContentLeft) return null;
+            if (x < HeaderContentLeft()) return null;
 
             System.Collections.Generic.List<StatusSegment> segments = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
             if (segments == null || segments.Count == 0) return null;
@@ -2015,7 +2039,7 @@ namespace StatusWidget
             // 用和绘制一致的宽度估算：逐段累加
             // ⚠ 简化：每段约 label 宽度，用固定估算（Render 里实测更准，
             //   这里用近似值保证点击可用）
-            int cx = HeaderContentLeft;
+            int cx = HeaderContentLeft();
             using (var g = CreateGraphics())
             {
                 int dot = Math.Max(4, Math.Min(12, _appearance.DotSize));
@@ -2320,7 +2344,7 @@ namespace StatusWidget
                 System.Collections.Generic.List<StatusSegment> segs = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
                 if (segs != null && segs.Count > 0)
                 {
-                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + HeaderContentLeft + 10);
+                    widest = Math.Max(widest, Render.MeasureStatusSegments(g, _theme, _appearance, segs) + HeaderContentLeft() + 10);
                 }
 
                 // 各行宽度

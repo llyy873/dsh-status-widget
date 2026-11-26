@@ -1,8 +1,14 @@
 // @impl v1-full
-// @fill 三档音量用「内存 WAV + SoundPlayer」实现（振幅 = volume），失败退 Beep
-// @why  Console.Beep 无法控音量（它绕过音频混音器）。
-//       要真实音量又不引入外部文件，只能自己生成 PCM WAV 到内存流。
-//       接口不变：PlaySound(slot, config)，调用方（Widget.cs）一行不用动。
+// @fill 声音播放：wav 走 SoundPlayer+自缩放PCM，mp3/wma 走 WPF MediaPlayer（懒加载）
+// @why  Console.Beep 无法控音量（绕过混音器）；SoundPlayer 也不支持音量，所以：
+//         wav  -> 自己解析 WAV 头、按 volume 缩放 PCM 振幅（支持 8/16/24bit、32bit float）
+//         mp3  -> WPF MediaPlayer（走 Media Foundation，本机唯一能解 mp3 的路径）
+//
+// ⚠ 音量是**感知曲线**（MapVolumeToAmplitude）：5%=-26dB、50%=-13.7dB、100%=0dB。
+//   线性振幅会让滑块上半段太陡（用户反馈"5% 刚好，50% 炸耳朵"）。
+// ⚠ WPF 播放必须：① STA 线程 + Dispatcher 消息泵  ② 事件驱动（不能在该线程 Wait）
+//   ③ 单例复用 MediaPlayer（每次 new 会泄漏句柄）
+// ⚠ 接口不变：PlaySound(slot, config)，Widget.cs 一行不用动。
 
 using System;
 using System.IO;
@@ -13,15 +19,20 @@ using System.Threading;
 namespace StatusWidget
 {
     /// <summary>
-    /// 声音播放。
+    /// 声音播放（三档音量独立：blocked / done / error）。
     ///
     /// 播放策略（按优先级）：
-///   ① 有导入的音频文件 → 播文件（**只支持 wav**，用 SoundPlayer）
-    ///   ② 无文件但 volume &gt; 0 → 内存生成 WAV + SoundPlayer（支持音量）
-    ///   ③ WAV 失败 → 退回 Console.Beep（无音量，但不哑）
+    ///   ① 有导入的音频文件 → 按扩展名分派：
+    ///        .wav              → SoundPlayer + 自缩放 PCM（支持音量）
+    ///        .mp3/.wma/.m4a    → WPF MediaPlayer（懒加载，支持音量）
+    ///   ② 无文件但 volume > 0 → 内存合成 WAV + SoundPlayer（支持音量）
+    ///   ③ 都失败 → 退回 Console.Beep（无音量，但不哑）
     ///
     /// ⚠ Console.Beep 只出现在本文件的 PlayBeepFallback 里一处。
-    /// ⚠ 播放放后台线程（SoundPlayer.PlaySync / Beep 都是同步阻塞）。
+    /// ⚠ 播放一律走**后台线程**（SoundPlayer.PlaySync / WPF 等待都是阻塞的；
+    ///   若在 UI 线程播会卡住窗口动画）。
+    /// ⚠ 静音由 Widget 的电源模式控制（Audio.Silent）：
+    ///   video / suspended 会静音；**勿扰（dnd）不静音**（工具提示不是社交通知）。
     /// </summary>
     public static class Audio
     {

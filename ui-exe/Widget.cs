@@ -1,6 +1,11 @@
 // @impl v1-full
-// @fill 完整实现（窗口 + 轮询 + 点击 + 拖动 + 闪烁 + 声音 + 退出码）
-// @why  v1 核心：所有机制在这里串联
+// @fill 主窗口：生命周期 + 轮询 + 绘制驱动 + 交互 + 动画 + 贴边 + 电源模式 + 退出码
+// @why  v1 核心：所有机制在这里串联（**上帝类**，但已按 14 个区组织）
+//
+// ⚠ 改代码前先看文件头的「分区索引」，按区定位，不要通读 2600 行。
+// ⚠ 两条铁律：
+//   ① 绘制与命中必须共用同一套几何函数（HeaderH / ArrowBtnLeft 等），否则「看得见点不到」
+//   ② GetClientRect 在本进程返回**逻辑值**，真实物理高用 GetRealClientHeight()
 
 using System;
 using System.Diagnostics;
@@ -1405,7 +1410,7 @@ namespace StatusWidget
                 if (realH > 0) _collapsedPhysHeight = realH;
             }
             // 闪烁时：改透明度或颜色（不 new Pen）
-            // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
+            // ⚠ 闪烁：收起态闪**状态点**（用户要求，不是整块背景）；展开态闪完成的那一行
             // 鲸鱼颜色：有任务在进行/完成/卡住 → 蓝色；全空闲 → 灰色（收气/展开态统一）
             bool logoActive = _snapshot != null && (_snapshot.Running > 0 || _snapshot.Blocked > 0 || _snapshot.Done > 0);
             Color logoColor = logoActive ? Color.FromArgb(0x30, 0x7D, 0xE0) : Color.FromArgb(0x4A, 0x4A, 0x4A);

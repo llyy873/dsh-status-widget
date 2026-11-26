@@ -109,10 +109,26 @@ namespace StatusWidget
             _gray = Decode(GrayBase64);
             return _gray;
         }
+        /// <summary>取灰色版鲸鱼（等价 Get(false)）。</summary>
         public static Image Get() { return Get(false); }
+        /// <summary>
+        /// 把 base64 PNG 解码成 Image（失败返回 null）。
+        ///
+        /// ⚠ 用 MemoryStream 构造后必须 Clone 成 Bitmap，否则流被释放时图像会失效。
+        /// </summary>
         private static Image Decode(string b64)
         {
-            try { byte[] bytes = Convert.FromBase64String(b64); using (var ms = new MemoryStream(bytes)) { return Image.FromStream(ms); } }
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(b64);
+                using (var ms = new MemoryStream(bytes))
+                using (var img = Image.FromStream(ms))
+                {
+                    // ⚠ 必须 Clone：Image.FromStream 要求流在 Image 生命周期内保持打开，
+                    //   这里 using 会释放 ms，直接用会让 Image 失效（未定义行为）。
+                    return new Bitmap(img);
+                }
+            }
             catch { return null; }
         }
     }

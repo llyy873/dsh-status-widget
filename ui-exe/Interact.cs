@@ -1,8 +1,8 @@
-// @impl v1-stub
-// @fill 贴边隐藏（DetectEdge 返回 left/right + 6px 缩进 + 200ms 光标轮询）、右键菜单
-// @why  v1 不做贴边隐藏。但接口完整（DetectEdge / ClampDrag），
-//       且 ClampDrag **v1 就真实现**（窗口不能拖出屏幕）。
-//       将来填实现时只改 DetectEdge，Widget.cs 的拖动逻辑不用动。
+// @impl v1-full
+// @fill 贴边几何计算（DetectEdge / HiddenPosition / ClampDrag）+ 光标轮询
+// @why  贴边隐藏需要纯几何计算，放这里便于单测；Widget.cs 只管调用
+//
+// ⚠ v1 已实现贴边隐藏（不再是 stub）；接口保持 DetectEdge / ClampDrag 两个入口
 
 using System;
 using System.Diagnostics;

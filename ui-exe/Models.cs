@@ -1,6 +1,8 @@
 // @impl v1-full
-// @fill 完整实现（数据模型 + JSON 解析）
+// @fill 数据模型 + snapshot.json 解析（host 写、exe 读的契约层）
 // @why  v1 核心：界面读 snapshot.json 的模型层
+//
+// ⚠ snapshot 结构变更时必须同步改 ReadSnapshot()，并更新 tests/core.schema.test.mjs
 
 using System;
 using System.Collections;
@@ -107,6 +109,7 @@ namespace StatusWidget
         public int FlashTimes = 10;
         public int FlashOnMs = 500;
         public int FlashOffMs = 500;
+        /// <summary>闪烁缩放（⚠ 已废弃：改用连续正弦脉冲，此字段保留仅为兼容旧配置）。</summary>
         public double FlashScale = 1.04;
         public bool SoundEnabled = true;
         public int PollMs = 500;

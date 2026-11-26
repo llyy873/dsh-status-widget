@@ -1,5 +1,5 @@
 // @impl v1-full
-// @fill 五种模式判定（spec §13）+ 2 秒去抖
+// @fill 五种模式判定（spec §13）+ game 模式 1.5 秒去抖（防截图等瞬时全屏误判）
 // @why  **执行方是 exe**（静音/隐藏窗口都在 exe 侧），所以检测也必须在 exe。
 //       宿主侧的 powermode.js 是纯函数接口，不参与运行时判定。
 
@@ -258,6 +258,7 @@ namespace StatusWidget
             return Make(result, Normal, "normal");
         }
 
+        /// <summary>构造判定结果（统一设置 Mode + Reason）。</summary>
         private static Probe Make(Probe p, string mode, string reason)
         {
             p.Mode = mode;

@@ -1,6 +1,9 @@
 // @impl v1-full
-// @fill 完整实现（指纹防重绘 + 绘制胶囊与列表）
-// @why  v1 核心：性能机制 2（文案没变不重绘）
+// @fill 纯绘制：胶囊 + 展开列表 + 状态段 + 图元（8 个分区，全部 static 无状态）
+// @why  v1 核心：性能机制 2（指纹防重绘）—— 文案没变就不重画
+//
+// ⚠ 本文件**只画不判**：所有状态判定在 Widget.cs / lib/core，这里只接收参数。
+// ⚠ Draw 与 Measure 必须成对维护（如 DrawStatusSegments <-> MeasureStatusSegments）
 
 using System;
 using System.Collections.Generic;
@@ -339,7 +342,6 @@ namespace StatusWidget
             // ⚠ 用户要求「不要多余方框」：去白底后只留鲸鱼剪影，不画任何边框。
         }
 
-        /// <summary>算徽标宽度（「+N」胶囊）。</summary>
         /// <summary>
         /// 画文件夹图标（描边风格，模仿 DSH 左侧栏）。
         ///
@@ -702,7 +704,6 @@ namespace StatusWidget
             return result;
         }
 
-        /// <summary>画「空闲」占位。</summary>
         /// <summary>
         /// 空列表提示（没有会话时显示）。
         ///

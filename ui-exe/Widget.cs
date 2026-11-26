@@ -1235,22 +1235,6 @@ namespace StatusWidget
                 bounds = new Rectangle(0, 0, Width, Height);
             }
 
-            // ⚠ 整个胶囊镜像翻牌变换（拖到左 1/3 时）：
-            //   用水平缩放 |cos(πt)|（1→0→1，像卡片翻面）+ t≥0.5 时左右镜像。
-            //   绘制完成后 Restore，不影响其它。
-            System.Drawing.Drawing2D.GraphicsState gs = g.Save();
-            bool mirroring = _mirrorT > 0.001f;
-            if (mirroring)
-            {
-                float scaleX = (float)Math.Abs(Math.Cos(Math.PI * _mirrorT));
-                if (scaleX < 0.02f) scaleX = 0.02f;   // 避免 0 宽度
-                bool flip = _mirrorT >= 0.5f;         // 翻过一半后左右镜像
-                float cx = bounds.Width / 2f;
-                g.TranslateTransform(cx, 0);
-                g.ScaleTransform(flip ? -scaleX : scaleX, 1f);
-                g.TranslateTransform(-cx, 0);
-            }
-
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
             bool flashOn = _flashing && (_flashIndex % 2 == 0);
@@ -1270,12 +1254,10 @@ namespace StatusWidget
             }
             else
             {
-                // ⚠ 图案始终画在绘制坐标的左边；整体镜像靠上面的 Graphics 变换实现，
-                //   所以这里 logoFlipT 传 0（不再用「图案位置移到右边」那套）。
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), 0f);
+                // 图案左右翻转（贴左1/3时鲸鱼滑到右边，文字保持正常可读）
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT);
             }
 
-            if (mirroring) g.Restore(gs);
         }
 
         // ══ 交互 ══════════════════════════════════════════════
@@ -1807,7 +1789,8 @@ namespace StatusWidget
                 Rectangle wa = ScreenForWidget().WorkingArea;
                 int centerX = Location.X + Width / 2;
                 bool inLeftThird = centerX < (wa.Left + wa.Width / 3);
-                SetMirror(inLeftThird);
+                // 左 1/3 → 图案滑到右边（文字保持正常）；否则滑回左边
+                SetLogoFlip(inLeftThird);
             }
             catch { }
         }

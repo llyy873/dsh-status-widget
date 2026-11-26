@@ -99,6 +99,8 @@ namespace StatusWidget
         private long _flashStartedAt = 0;
         private bool _flashing = false;
         private int _flashIndex = 0;
+        /// <summary>闪烁强度 0..1（连续正弦波，驱动圆点尺寸/光晕渐变；0=正常）</summary>
+        private float _flashPulse = 0f;
 
         // ── 上一份状态（用于判断翻转）──
         /// <summary>
@@ -383,7 +385,7 @@ namespace StatusWidget
             _pollTimer.Start();
 
             _flashTimer = new System.Windows.Forms.Timer();
-            _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
+            _flashTimer.Interval = 16;   // 60fps（连续闪烁动画）
             _flashTimer.Tick += OnFlashTick;
 
             // 贴边隐藏：鼠标离开延时定时器
@@ -1233,19 +1235,30 @@ namespace StatusWidget
             _flashStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _flashCount += 1;
             _flashIndex = 0;
-            _flashTimer.Interval = Math.Max(100, _appearance.FlashOnMs);
+            _flashTimer.Interval = 16;   // 60fps 连续动画（不再按 onMs 硬切）
+            _flashPulse = 0f;
             _flashTimer.Start();
         }
 
         private void OnFlashTick(object sender, EventArgs e)
         {
-            _flashIndex += 1;
-            if (_flashIndex >= _appearance.FlashTimes * 2)
+            // ⚠ 连续闪烁：正弦波算强度，每帧平滑变化（不再硬切亮/灭）
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long elapsed = nowMs - _flashStartedAt;
+            long total = Math.Max(1, (long)(_appearance.FlashOnMs + _appearance.FlashOffMs) * _appearance.FlashTimes);
+            if (elapsed >= total)
             {
                 StopFlash();
                 return;
             }
-            // 只改颜色 + Invalidate，不 new 任何对象
+            // 周期 = onMs+offMs（0.8s）；pulse = (1-cos)/2 → 0..1..0 平滑呼吸
+            double period = Math.Max(1, _appearance.FlashOnMs + _appearance.FlashOffMs);
+            double phase = (elapsed % period) / period;
+            double pulse = (1.0 - Math.Cos(phase * 2.0 * Math.PI)) / 2.0;
+            // 收尾 0.3 秒淡出，避免突然停
+            double remain = total - elapsed;
+            if (remain < 300) pulse *= remain / 300.0;
+            _flashPulse = (float)pulse;
             Invalidate();
         }
 
@@ -1262,6 +1275,7 @@ namespace StatusWidget
         private void StopFlash()
         {
             _flashing = false;
+            _flashPulse = 0f;
             _flashTimer.Stop();
             Invalidate();
         }
@@ -1295,7 +1309,9 @@ namespace StatusWidget
             Color logoColor = logoActive ? Color.FromArgb(0x30, 0x7D, 0xE0) : Color.FromArgb(0x4A, 0x4A, 0x4A);
 
             // ⚠ 用户要求：闪烁的是**状态点**（不是整块背景），由 DrawCollapsed 处理
-            bool flashOn = _flashing && (_flashIndex % 2 == 0);
+            // ⚠ 闪烁强度 0..1（连续脉冲）；展开态会话行仍用布尔 flashOn
+            float flashPulse = _flashing ? _flashPulse : 0f;
+            bool flashOn = _flashing && _flashPulse > 0.5f;   // 展开态行闪烁用（阈值）
 
             if (_expanded)
             {
@@ -1306,7 +1322,7 @@ namespace StatusWidget
             else
             {
                 // 图案左右翻转（贴左1/3时鲸鱼滑到右边，文字保持正常可读）
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor, flashOn);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor, flashPulse);
             }
 
         }

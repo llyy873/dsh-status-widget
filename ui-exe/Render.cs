@@ -56,7 +56,7 @@ namespace StatusWidget
         /// ⚠ 返回结束时的 x 坐标。
         /// </summary>
         public static int DrawStatusSegments(Graphics g, int x, Rectangle bounds, Theme theme, Appearance a,
-            List<StatusSegment> segments, int limitRight, bool dotFlashOn = false)
+            List<StatusSegment> segments, int limitRight, float flashPulse = 0f)
         {
             // ⚠ 圆点/箭头要圆润：确保抗锯齿（调用方可能没设）
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -87,20 +87,25 @@ namespace StatusWidget
                     // 段间分隔（多状态时间隔小一点，省宽度）
                     if (i > 0) x += multi ? 10 : 14;
 
-                    // ① 圆点（⚠ 闪烁：亮帧放大 + 同色光晕，视觉上"在闪"）
-                    int drawDot = dotFlashOn ? dot + 3 : dot;
+                    // ① 圆点（⚠ 连续闪烁：pulse 0..1 驱动尺寸/光晕平滑变化）
+                    float p = flashPulse < 0f ? 0f : (flashPulse > 1f ? 1f : flashPulse);
+                    int grow = (int)Math.Round(4.0 * p);            // 最多放大 4px
+                    int drawDot = dot + grow;
                     int dotY = centerY - drawDot / 2;
                     Color dotColor = theme.ColorFor(seg.ColorKey ?? seg.Key);
-                    if (dotFlashOn)
+                    if (p > 0.02f)
                     {
-                        using (var haloBrush = new SolidBrush(Color.FromArgb(90, dotColor)))
+                        // 光晕随 pulse 平滑增强（最大 110 alpha、外扩 6px）
+                        int haloA = (int)Math.Round(110 * p);
+                        int haloOut = (int)Math.Round(6 * p);
+                        using (var haloBrush = new SolidBrush(Color.FromArgb(haloA, dotColor)))
                         {
-                            g.FillEllipse(haloBrush, x - 3, dotY - 3, drawDot + 6, drawDot + 6);
+                            g.FillEllipse(haloBrush, x - haloOut, dotY - haloOut, drawDot + haloOut * 2, drawDot + haloOut * 2);
                         }
                     }
                     using (var dotBrush = new SolidBrush(dotColor))
                     {
-                        g.FillEllipse(dotBrush, x, dotY, drawDot, drawDot);
+                        g.FillEllipse(dotBrush, x - grow / 2, dotY, drawDot, drawDot);
                     }
                     x += dot + 6;
 
@@ -187,7 +192,7 @@ namespace StatusWidget
         /// 画收起态胶囊。
         /// </summary>
         public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int badgeCount = 0, float logoFlipT = 0f, Color logoColor = default(Color), bool dotFlashOn = false)
+            int badgeCount = 0, float logoFlipT = 0f, Color logoColor = default(Color), float flashPulse = 0f)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -226,7 +231,7 @@ namespace StatusWidget
             // ⚠ 多状态并行显示：有 segments 就用它，否则退回旧单段文本
             if (collapsed.Segments != null && collapsed.Segments.Count > 0)
             {
-                DrawStatusSegments(g, textLeft, bounds, theme, a, collapsed.Segments, textRight, dotFlashOn);
+                DrawStatusSegments(g, textLeft, bounds, theme, a, collapsed.Segments, textRight, flashPulse);
                 if (badgeCount > 0) DrawBadge(g, bounds, badgeCount, theme, badgeOnRight);
                 return;
             }

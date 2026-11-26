@@ -63,6 +63,10 @@ namespace StatusWidget
             int dot = Math.Max(4, Math.Min(12, a.DotSize));
             int centerY = bounds.Y + bounds.Height / 2;
 
+            // ⚠ 用户规则：**多个状态同时存在时，收起态只显示「状态点 + 数量」，不显示时间**；
+            //   只有一个状态时才显示时间。这样宽度可控、也不会互相挤压。
+            bool multi = segments.Count > 1;
+
             using (var textBrush = new SolidBrush(theme.PrimaryTextColor))
             using (var timerBrush = new SolidBrush(theme.SecondaryTextColor))
             using (var format = new StringFormat
@@ -77,8 +81,8 @@ namespace StatusWidget
                     StatusSegment seg = segments[i];
                     if (x >= limitRight) break;
 
-                    // 段间分隔
-                    if (i > 0) x += 14;
+                    // 段间分隔（多状态时间隔小一点，省宽度）
+                    if (i > 0) x += multi ? 10 : 14;
 
                     // ① 圆点
                     int dotY = centerY - dot / 2;
@@ -88,19 +92,20 @@ namespace StatusWidget
                     }
                     x += dot + 6;
 
-                    // ② 标签
-                    SizeF labelSize = g.MeasureString(seg.Label ?? "", theme.TextFont);
+                    // ② 标签（多状态时用 seg.Count 只显示数字；否则用 seg.Label）
+                    string labelText = multi ? FormatSegCount(seg) : (seg.Label ?? "");
+                    SizeF labelSize = g.MeasureString(labelText, theme.TextFont);
                     int labelW = (int)Math.Ceiling(labelSize.Width);
                     if (x + labelW > limitRight) labelW = Math.Max(0, limitRight - x);
                     if (labelW > 0)
                     {
-                        g.DrawString(seg.Label ?? "", theme.TextFont, textBrush,
+                        g.DrawString(labelText, theme.TextFont, textBrush,
                             new Rectangle(x, bounds.Y, labelW + 2, bounds.Height), format);
                     }
                     x += labelW;
 
-                    // ③ 计时（可选）
-                    if (!string.IsNullOrEmpty(seg.Timer))
+                    // ③ 计时（**仅单状态**时显示）
+                    if (!multi && !string.IsNullOrEmpty(seg.Timer))
                     {
                         x += 6;
                         SizeF timerSize = g.MeasureString(seg.Timer, theme.TimerFont);
@@ -119,6 +124,20 @@ namespace StatusWidget
             return x;
         }
 
+        /// <summary>多状态时每段显示的文本：只取「数量」（如「2」），取不到就用原 label 的数字尾部。</summary>
+        private static string FormatSegCount(StatusSegment seg)
+        {
+            if (seg.Count > 0) return seg.Count.ToString();
+            // 兜底：从 label 末尾抽数字（如「完成 2」→「2」）
+            string lab = seg.Label ?? "";
+            int end = lab.Length - 1;
+            while (end >= 0 && !char.IsDigit(lab[end])) end--;
+            if (end < 0) return lab;
+            int start = end;
+            while (start - 1 >= 0 && char.IsDigit(lab[start - 1])) start--;
+            return lab.Substring(start, end - start + 1);
+        }
+
         /// <summary>测量多状态段的总宽度（收起态自适应宽度用）。</summary>
         public static int MeasureStatusSegments(Graphics g, Theme theme, Appearance a, List<StatusSegment> segments)
         {
@@ -126,17 +145,21 @@ namespace StatusWidget
 
             int dot = Math.Max(4, Math.Min(12, a.DotSize));
             int total = 0;
+            // ⚠ 和 DrawStatusSegments 保持同一规则：
+            //   多状态 → 只算「状态点 + 数字」，不算时间；单状态 → 标签 + 时间
+            bool multi = segments.Count > 1;
 
             for (int i = 0; i < segments.Count; i++)
             {
                 StatusSegment seg = segments[i];
-                if (i > 0) total += 14;
+                if (i > 0) total += multi ? 10 : 14;
                 total += dot + 6;
 
-                SizeF labelSize = g.MeasureString(seg.Label ?? "", theme.TextFont);
+                string labelText = multi ? FormatSegCount(seg) : (seg.Label ?? "");
+                SizeF labelSize = g.MeasureString(labelText, theme.TextFont);
                 total += (int)Math.Ceiling(labelSize.Width);
 
-                if (!string.IsNullOrEmpty(seg.Timer))
+                if (!multi && !string.IsNullOrEmpty(seg.Timer))
                 {
                     total += 6;
                     SizeF timerSize = g.MeasureString(seg.Timer, theme.TimerFont);

@@ -2442,7 +2442,9 @@ namespace StatusWidget
         /// </summary>
         private int ComputeCollapsedWidth()
         {
-            int logo = HeaderLogoSize;
+            // ⚠ 必须和 Render.DrawCollapsed 用同一公式：
+            //   logoSize = min(bounds.Height, 64)，收起态高 47 → logo 占 47（不是 32！）
+            int logo = Math.Min(_appearance.CollapsedHeight, 64);
             int minW = Math.Max(_appearance.CollapsedMinWidth, 160) + logo;
             int maxW = Math.Max(minW, _appearance.CollapsedMaxWidth + logo);
             int contentW = 0;
@@ -2473,7 +2475,8 @@ namespace StatusWidget
             }
             catch { contentW = 0; }
 
-            int want = logo + 4 + contentW + 8;
+            // 图案 + 左边距(4) + 内容 + 右边距(10，和绘制 textRight=Right-6 一致并留余量)
+            int want = logo + 4 + contentW + 10;
             if (want < minW) want = minW;
             if (want > maxW) want = maxW;
             return want;

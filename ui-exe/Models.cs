@@ -45,6 +45,9 @@ namespace StatusWidget
 
         /// <summary>颜色键（决定圆点颜色）</summary>
         public string ColorKey = "idle";
+
+        /// <summary>该状态的数量（多状态并存时收起态只显示数字，如「2」）。</summary>
+        public int Count = 0;
     }
 
     /// <summary>收起态文案（宿主算好的，界面直接显示）。</summary>
@@ -234,6 +237,8 @@ namespace StatusWidget
                                 seg.Label = GetString(sd, "label", "");
                                 seg.Timer = GetString(sd, "timer", null);
                                 seg.ColorKey = GetString(sd, "colorKey", seg.Key);
+                                seg.Count = GetInt(sd, "count", 0);
+                                if (seg.Count <= 0) seg.Count = ExtractTrailingNumber(seg.Label);
                                 if (seg.Label != "") snap.Collapsed.Segments.Add(seg);
                             }
                         }
@@ -425,8 +430,21 @@ namespace StatusWidget
             return v as Dictionary<string, object>;
         }
 
-        private static int GetInt(Dictionary<string, object> d, string name, int fallback)
+        /// <summary>从「完成 2」这类 label 末尾抽数字（兜底，宿主没给 count 时用）。</summary>
+        private static int ExtractTrailingNumber(string label)
         {
+            if (string.IsNullOrEmpty(label)) return 0;
+            int end = label.Length - 1;
+            while (end >= 0 && !char.IsDigit(label[end])) end--;
+            if (end < 0) return 0;
+            int start = end;
+            while (start - 1 >= 0 && char.IsDigit(label[start - 1])) start--;
+            int v;
+            if (int.TryParse(label.Substring(start, end - start + 1), out v)) return v;
+            return 0;
+        }
+
+        private static int GetInt(Dictionary<string, object> d, string name, int fallback)        {
             object v;
             if (d == null || !d.TryGetValue(name, out v) || v == null) return fallback;
             try

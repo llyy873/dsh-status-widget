@@ -703,23 +703,9 @@ namespace StatusWidget
                             }
                         }
 
-                        // 收藏星标（金色 ★）：画在**状态点左边**。
-                        // ⚠ 星标位置**固定预留**（无论有没有收藏），这样所有会话行的
-                        //   状态点都在同一列、垂直对齐（用户要求）。
-                        const int StarSlotW = 14;
-                        if (s.Pinned)
-                        {
-                            using (var starBrush = new SolidBrush(Color.FromArgb(0xF5, 0xB5, 0x2E)))
-                            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                            {
-                                g.DrawString("★", theme.TitleFont, starBrush,
-                                    new RectangleF(rowRect.X + 2, rowRect.Y, StarSlotW, rowRect.Height), sf);
-                            }
-                        }
-
-                        // 状态点（固定列，保证对齐）
+                        // 状态点
                         int dot = Math.Max(4, Math.Min(9, a.DotSize - 3));
-                        int dotX = rowRect.X + 4 + StarSlotW;
+                        int dotX = rowRect.X + 4;
                         int dotY = rowRect.Y + (rowRect.Height - dot) / 2;
                         using (var brush = new SolidBrush(theme.ColorFor(s.State)))
                         {

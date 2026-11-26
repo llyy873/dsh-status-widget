@@ -2,7 +2,6 @@
     "name":  "dsh-status-widget",
     "version":  "0.1.0",
     "private":  true,
-    "description":  "桌面状态悬浮胶囊：DSH 会话状态聚合显示在桌面小窗，点行跳转。",
     "license":  "MIT",
     "type":  "module",
     "main":  "lib/host.js",
@@ -42,12 +41,7 @@
                                "platform":  "web"
                            },
                 "testedVersion":  "0.2.2-rc.5",
-                "optionalPeerPlugins":  [
-                                            {
-                                                "missingBehavior":  "只丢星标，其它功能正常",
-                                                "name":  "@michengai/dsh-archive-manager",
-                                                "feature":  "会话收藏星标（金色 ★）"
-                                            }
-                                        ]
-            }
+                "variant":  "plain"
+            },
+    "description":  "桌面状态悬浮胶囊（原版·零依赖）：DSH 会话状态聚合显示在桌面小窗，点行跳转。星标版见 main 分支。"
 }

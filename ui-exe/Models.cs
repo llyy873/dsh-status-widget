@@ -23,8 +23,7 @@ namespace StatusWidget
         public bool Truncated;
         public string BlockedKind;
         public long? BlockedSince;
-        /// <summary>是否收藏（DSH 左侧栏星标，同步自 workspaceRegistry.pinSession）。</summary>
-        public bool Pinned;
+
 
         public bool IsBlocked { get { return State == "blocked"; } }
         public bool IsRunning { get { return State == "running"; } }
@@ -258,7 +257,7 @@ namespace StatusWidget
                             view.StartedAt = GetNullableLong(d, "startedAt");
                             view.LastTurnMs = GetNullableLong(d, "lastTurnMs");
                             view.Truncated = GetBool(d, "truncated", false);
-                            view.Pinned = GetBool(d, "pinned", false);
+
 
                             Dictionary<string, object> ws = GetDict(d, "workspace");
                             if (ws != null) view.WorkspaceName = GetString(ws, "name", null);

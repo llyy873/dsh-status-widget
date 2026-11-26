@@ -1,4 +1,4 @@
-# dsh-status-widget（星标版）
+# dsh-status-widget（原版）
 
 > ## ⚠️ 下载前必读：请选版本
 >
@@ -6,15 +6,14 @@
 >
 > | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 > | --- | --- | --- | --- |
-> | **星标版（本分支，推荐）** | `main` | ✅ 有 | ❗**必须另装** [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) |
-> | **原版** | `plain` | ❌ 无 | ✅ 零依赖 |
+> | 星标版（推荐） | `main` | ✅ 有 | ❗必须另装 `@michengai/dsh-archive-manager` |
+> | **原版（本分支）** | `plain` | ❌ 无 | ✅ **零依赖，装了就能用** |
 >
 > **选星标版（main）** → 想要会话前的金色 ★，且愿意多装一个插件
-> **选原版（plain）** → 只要状态胶囊，不想装额外插件
+> **选原版（plain）** → 只要状态胶囊，不想装任何额外插件
 >
-> 星标版**没装 archive-manager 时不会报错**，只是不显示 ★，其它功能全正常。
-> 切换分支：`git switch plain`（原版）/ `git switch main`（星标版）
-
+> 本分支已**彻底移除**星标代码（不含任何 archive-manager 相关逻辑）。
+> 切换分支：`git switch main`（星标版）/ `git switch plain`（原版）
 在会话头部显示「这个会话现在在做的这一件事」：**进行中 / 卡住 / 完成 / 未完成**，带已跑时长；点一下展开明细（本轮开始时间、已过几步、最近一个工具）。
 
 本文件所在版本只含**宿主半边**；头部胶囊（客户端半边）稍后加。

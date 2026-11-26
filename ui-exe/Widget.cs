@@ -76,6 +76,8 @@ namespace StatusWidget
         private Rectangle _collapsedRect;
         /// <summary>收起态「真实物理客户区高度」（展开态顶部状态栏要用同高，视觉才和胶囊一致）。</summary>
         private int _collapsedPhysHeight = 0;
+        /// <summary>DWM 圆角是否生效（true 时**不再**做 GraphicsPath Region 裁剪，避免双弧重叠）。</summary>
+        private bool _useDwmCorner = false;
 
         /// <summary>是否已记过展开前的位置。</summary>
         private bool _hasCollapsedRect = false;
@@ -901,15 +903,24 @@ namespace StatusWidget
 
             // 应用毛玻璃（带降级）
             string applied = Backdrop.Apply(Handle, _appearance.Backdrop, LogMsg);
-            Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
+            // ⚠ DWM 圆角 和 GraphicsPath Region 裁剪**只能二选一**：
+            //   两者同时生效时半径不同，左上/右上会看到「双层圆弧」重叠（用户反馈）。
+            //   优先用 DWM（系统级，抗锯齿更好），失败才回退 GraphicsPath 裁剪。
+            bool dwmCorner = Backdrop.ApplyCorner(Handle, _appearance.CornerRadius > 0, LogMsg);
+            _useDwmCorner = dwmCorner;
             Backdrop.ApplyDarkMode(Handle, Theme.IsSystemDark());
-            // ⚠ 去掉 DWM 系统边框，让胶囊只有**一条**框（用户要求「整干净」）
+            // 去掉 DWM 系统边框（用户要求「整干净」，不要任何描边）
             Backdrop.RemoveSystemBorder(Handle, LogMsg);
 
-            // 圆角裁剪（DWM 失败时用）
-            if (_appearance.CornerRadius > 0)
+            // 圆角裁剪：**仅当 DWM 圆角失败时**才用（避免双弧重叠）
+            if (_appearance.CornerRadius > 0 && !dwmCorner)
             {
                 ApplyRegionClip();
+            }
+            else
+            {
+                // DWM 成功 → 清掉 Region（不裁剪），否则 Region 圆角会和 DWM 圆角叠加
+                try { var old = Region; Region = null; if (old != null) old.Dispose(); } catch { }
             }
 
         }
@@ -2537,7 +2548,7 @@ namespace StatusWidget
                 ForcePhysicalSize(w, h);
 
                 // 圆角裁剪 Region
-                if (_appearance.CornerRadius > 0)
+                if (_appearance.CornerRadius > 0 && !_useDwmCorner)
                 {
                     if (fast)
                     {
@@ -2572,7 +2583,7 @@ namespace StatusWidget
         {
             try
             {
-                if (_appearance.CornerRadius > 0)
+                if (_appearance.CornerRadius > 0 && !_useDwmCorner)
                 {
                     using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
                     {

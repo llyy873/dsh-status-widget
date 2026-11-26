@@ -2019,8 +2019,12 @@ namespace StatusWidget
             _lastPopOutMs = now;
             _poppedOut = true;
             _edgeHidden = false;
+            // ⚠ 关键：停掉「鼠标离开后的自动隐藏」计时器。
+            //   否则鼠标本来就不在窗口上（没触发 OnMouseLeave），但之前启动的计时器
+            //   仍在跑，到点立刻把刚弹出的窗口又缩回去 → 用户看不到弹出。
+            _edgeTimer.Stop();
             StartEdgeAnim(_snappedPos);
-            LogMsg("[edge] 事件自动弹出");
+            LogMsg("[edge] 事件自动弹出（冷却 " + _appearance.EdgePopOutCooldownMs + "ms）");
         }
 
         /// <summary>命中结果。</summary>

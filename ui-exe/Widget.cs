@@ -908,6 +908,28 @@ namespace StatusWidget
         //  [5] 窗口句柄 · 消息 · 系统事件
         // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 窗口扩展样式：**不进 Alt+Tab / 不进任务栏**（用户要求）。
+        ///
+        /// ⚠ WS_EX_TOOLWINDOW 是关键：
+        ///   - 只设 ShowInTaskbar=false 只能从任务栏隐藏，Alt+Tab 仍会出现
+        ///   - 加 WS_EX_TOOLWINDOW 后系统把它当工具窗口，Alt+Tab 列表里彻底没有
+        /// ⚠ WS_EX_NOACTIVATE：点击胶囊不抢焦点（不打断正在用的窗口）
+        /// ⚠ WS_EX_LAYERED：保留 Acrylic 透明支持
+        /// </summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                const int WS_EX_TOOLWINDOW = 0x00000080;
+                const int WS_EX_NOACTIVATE = 0x08000000;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);

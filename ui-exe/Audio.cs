@@ -16,7 +16,7 @@ namespace StatusWidget
     /// 声音播放。
     ///
     /// 播放策略（按优先级）：
-    ///   ① 有导入的音频文件 → 播文件（wav 用 SoundPlayer，mp3/wma 用 mciSendString）
+///   ① 有导入的音频文件 → 播文件（**只支持 wav**，用 SoundPlayer）
     ///   ② 无文件但 volume &gt; 0 → 内存生成 WAV + SoundPlayer（支持音量）
     ///   ③ WAV 失败 → 退回 Console.Beep（无音量，但不哑）
     ///
@@ -38,13 +38,10 @@ namespace StatusWidget
         /// <summary>声音文件所在目录（由 Widget 在启动时设）</summary>
         public static string SoundsDir = null;
 
+
         /// <summary>采样率（Hz）</summary>
         private const int SampleRate = 44100;
 
-        // ── mciSendString（mp3/wma 播放）──
-        [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
-        private static extern int mciSendString(string command, System.Text.StringBuilder buffer,
-            int bufferSize, IntPtr hwndCallback);
 
         /// <summary>
         /// 播放某个槽位的声音。
@@ -97,20 +94,17 @@ namespace StatusWidget
             int[] copy = beep == null ? null : (int[])beep.Clone();
             string file = audioFile;
 
+            // ⚠ 一律走**后台线程**：SoundPlayer.PlaySync 会阻塞调用线程，
+            //   若在 UI 线程播会卡住窗口 0.5s+（动画卡顿）。
             var thread = new Thread(() =>
             {
                 try
                 {
-                    // ① 有音频文件 → 播文件
                     if (!string.IsNullOrEmpty(file) && PlayAudioFile(file, vol)) return;
-
-                    // ② 默认提示音（内存 WAV）
                     if (copy != null && copy.Length >= 2) PlaySequence(copy, vol);
                 }
                 catch { }
             });
-            // ⚠ WMP 是 COM 组件：必须在 Start() **之前**设 STA，
-            //   否则偶发失败（"有时能播有时不能"）。
             try { thread.SetApartmentState(System.Threading.ApartmentState.STA); } catch { }
             thread.IsBackground = true;
             thread.Start();
@@ -119,8 +113,18 @@ namespace StatusWidget
         /// <summary>
         /// 播放导入的音频文件。
         ///
-        /// ⚠ wav → SoundPlayer（可靠）；mp3/wma → mciSendString。
+/// ⚠ **只支持 wav**（本机无 mp3/wma 解码器，实测 MCI/WMP/MF 全失败）。
         /// ⚠ 文件不存在返回 false（退回默认提示音）。
+        /// </summary>
+        /// <summary>
+        /// 播放导入的音频文件。
+        ///
+        /// ⚠ **只支持 WAV**：实测本机没有 MP3 解码器——
+        ///   · MCI: open type mpegvideo → rc=266 (MCIERR_INVALID_DEVICE_NAME)
+        ///   · WMP COM: playState 卡在 9 (Transitioning)，声音不出
+        ///   · Media Foundation 转码: PrepareFileTranscodeAsync → FailureReason=Unknown
+        ///   而 WAV 用 SoundPlayer 播放**完全可靠**（实测通过）。
+        ///   所以 mp3/wma 直接返回 false，由调用方退回默认提示音。
         /// </summary>
         private static bool PlayAudioFile(string fileName, double volume)
         {
@@ -128,142 +132,33 @@ namespace StatusWidget
             {
                 string dir = string.IsNullOrEmpty(SoundsDir) ? "." : SoundsDir;
                 string full = Path.Combine(dir, fileName);
-                if (!File.Exists(full)) return false;
+                if (!File.Exists(full)) { Diag("文件不存在: " + full); return false; }
 
                 string ext = Path.GetExtension(full).ToLowerInvariant();
 
                 if (ext == ".wav")
                 {
-                    // SoundPlayer 不支持音量，只能按原音量播
+                    // SoundPlayer 不支持音量，按原音量播（可靠）
                     using (var player = new SoundPlayer(full))
                     {
                         player.PlaySync();
                     }
+                    Diag("wav 播放完成: " + fileName);
                     return true;
                 }
 
-                // mp3 / wma → 优先 WMP COM（解码器齐全），失败回退 MCI
-                if (PlayWithWmp(full, volume)) return true;
-                Diag("WMP 失败，回退 MCI");
-                return PlayWithMci(full, volume);
-            }
-            catch
-            {
+                // mp3 / wma：本机无解码器，明确失败（调用方退回 beep）
+                Diag("跳过 " + ext + "（本机无该格式解码器，只支持 wav）: " + fileName);
                 return false;
-            }
-        }
-
-        /// <summary>用 MCI 播放 mp3/wma（支持音量 0-1000）。</summary>
-        /// <summary>
-        /// 播放 mp3/wma —— 用 **Windows Media Player COM**。
-        ///
-        /// ⚠ 为什么不用 MCI：实测本进程 mciSendString("open ... type mpegvideo") 返回
-        ///   rc=266 (MCIERR_INVALID_DEVICE_NAME)，即进程内没有 MP3 解码器，
-        ///   导致导入的音频永远播不出来、退回初始 beep（用户反馈的 bug）。
-        ///   WMP COM (WMPlayer.OCX) 是 Windows 自带、解码器齐全，最可靠。
-        /// </summary>
-        private static bool PlayWithWmp(string fullPath, double volume)
-        {
-            object player = null;
-            try
-            {
-                Type t = Type.GetTypeFromProgID("WMPlayer.OCX");
-                if (t == null) { Diag("WMP COM 不可用"); return false; }
-                player = Activator.CreateInstance(t);
-                if (player == null) { Diag("WMP 实例创建失败"); return false; }
-
-                dynamic wmp = player;
-                wmp.settings.volume = (int)Math.Round(Math.Max(0, Math.Min(1, volume)) * 100);
-                wmp.URL = fullPath;
-                wmp.controls.play();
-
-                // 等播放完成（最多 15 秒），避免 COM 对象被提前释放
-                int waited = 0;
-                while (waited < 15000)
-                {
-                    System.Threading.Thread.Sleep(100);
-                    waited += 100;
-                    try
-                    {
-                        int st = (int)wmp.playState;
-                        // 1=Stopped, 8=MediaEnded → 放完了
-                        if (st == 1 || st == 8) break;
-                    }
-                    catch { break; }
-                }
-                Diag("wmp 播放完成，耗时 " + waited + "ms");
-                return true;
             }
             catch (Exception ex)
             {
-                Diag("wmp 异常: " + ex.Message);
+                Diag("播放异常: " + ex.Message);
                 return false;
-            }
-            finally
-            {
-                try
-                {
-                    if (player != null)
-                    {
-                        dynamic wmp2 = player;
-                        try { wmp2.controls.stop(); } catch { }
-                        try { wmp2.close(); } catch { }
-                        System.Runtime.InteropServices.Marshal.ReleaseComObject(player);
-                    }
-                }
-                catch { }
             }
         }
 
-        /// <summary>旧 MCI 实现（保留作回退，实测在本进程不可用）。</summary>
-        private static bool PlayWithMci(string fullPath, double volume)
-        {
-            string alias = "dshsw" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            try
-            {
-                // ⚠ 不指定 type：rc=266(MCIERR_INVALID_DEVICE_NAME) 说明本进程没有 mpegvideo 设备，
-                //   让 MCI 按扩展名自动选设备（mp3 通常走 MPEGVideo 或 DirectShow）。
-                int rc = mciSendString("open \"" + fullPath + "\" alias " + alias, null, 0, IntPtr.Zero);
-                Diag("mci open rc=" + rc + " file=" + fullPath);
-                if (rc != 0) return false;
-
-                // 音量 0-1000
-                int vol = (int)Math.Round(Math.Max(0, Math.Min(1, volume)) * 1000);
-                int rcVol = mciSendString("setaudio " + alias + " volume to " + vol, null, 0, IntPtr.Zero);
-                Diag("mci setaudio vol=" + vol + " rc=" + rcVol);
-
-                // ⚠ 不用 wait：后台线程 + wait 会阻塞线程池；用 play 后靠 close 收尾
-                rc = mciSendString("play " + alias, null, 0, IntPtr.Zero);
-                Diag("mci play rc=" + rc);
-                if (rc != 0) return false;
-
-                // 等它放完（按文件时长，最长 10s），再 close
-                int lenMs = 2000;
-                try
-                {
-                    var sb = new System.Text.StringBuilder(64);
-                    if (mciSendString("status " + alias + " length", sb, 64, IntPtr.Zero) == 0)
-                    {
-                        int v;
-                        if (int.TryParse(sb.ToString(), out v) && v > 0) lenMs = Math.Min(10000, v);
-                    }
-                }
-                catch { }
-                System.Threading.Thread.Sleep(lenMs + 80);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Diag("mci 异常: " + ex.Message);
-                return false;
-            }
-            finally
-            {
-                try { mciSendString("close " + alias, null, 0, IntPtr.Zero); } catch { }
-            }
-        }
-
-        /// <summary>诊断日志（写 dataDir\audio-diag.log，排查"导入的音频不播"）。</summary>
+        /// <summary>诊断日志（写 dataDir\audio-diag.log，排查音频问题）。</summary>
         private static void Diag(string msg)
         {
             try
@@ -275,11 +170,6 @@ namespace StatusWidget
             catch { }
         }
 
-        /// <summary>
-        /// 按 [频率, 时长, 频率, 时长, ...] 播放，带音量。
-        ///
-        /// ⚠ 优先内存 WAV（有音量）；失败退 Beep（无音量）。
-        /// </summary>
         private static void PlaySequence(int[] pairs, double volume)
         {
             try

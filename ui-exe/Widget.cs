@@ -918,7 +918,7 @@ namespace StatusWidget
             {
                 using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, Width, Height), _appearance.CornerRadius))
                 {
-                    Region = new Region(path);
+                    var _or = Region; Region = new Region(path); if (_or != null) _or.Dispose();
                 }
             }
             catch { }
@@ -1388,6 +1388,9 @@ namespace StatusWidget
         /// <summary>展开态顶部状态行高度（和 Render.StatusHeaderHeight 一致）。</summary>
         private const int ExpandedHeaderHeight = 32;
 
+        /// <summary>展开态顶部状态栏的实际高度（=收起态客户高，和绘制一致；用于命中/布局）。</summary>
+        private int HeaderH() { return _collapsedPhysHeight > 0 ? _collapsedPhysHeight : ExpandedHeaderHeight; }
+
         /// <summary>展开态最左图案边长（= header 高度）</summary>
         private const int HeaderLogoSize = 32;
 
@@ -1500,7 +1503,7 @@ namespace StatusWidget
         /// </summary>
         private int FlatIndexAt(int y)
         {
-            int listTop = ExpandedHeaderHeight;
+            int listTop = HeaderH();
             int cursorY = y - listTop - RowPadding;
             if (cursorY < 0) return -1;
 
@@ -1577,7 +1580,7 @@ namespace StatusWidget
             HitResult hit = HitTestRow(e.Y);
 
             // ── 状态行：横向判定（鲸鱼=收起 / 箭头=展开全部 / 状态筛选按钮）──
-            if (e.Y >= 0 && e.Y < ExpandedHeaderHeight)
+            if (e.Y >= 0 && e.Y < HeaderH())
             {
                 // 最左 32px 是鲸鱼图案：点它 = 收起展开态（用户要求）
                 if (e.X < HeaderLogoSize)
@@ -1932,12 +1935,12 @@ namespace StatusWidget
         {
             // 状态行由 OnMouseUp 的横向判定处理（收起按钮 / 状态筛选按钮），
             // 这里只管列表区（y >= ExpandedHeaderHeight）。
-            if (y < ExpandedHeaderHeight)
+            if (y < HeaderH())
             {
                 return HitResult.None;
             }
 
-            int cursorY = y - ExpandedHeaderHeight - RowPadding;
+            int cursorY = y - HeaderH() - RowPadding;
             if (cursorY < 0)
             {
                 // 状态行和列表之间的 padding，也算留白 → 收起
@@ -1989,7 +1992,7 @@ namespace StatusWidget
         /// </summary>
         private string HitTestStateButton(int x, int y)
         {
-            if (y < 0 || y >= ExpandedHeaderHeight) return null;
+            if (y < 0 || y >= HeaderH()) return null;
             // 最左是图案(32)，然后收起按钮，状态按钮从 HeaderContentLeft(72) 开始
             if (x < HeaderContentLeft) return null;
 
@@ -2052,7 +2055,7 @@ namespace StatusWidget
         /// <summary>可见列表行数（状态行以下能放几行）。</summary>
         private int VisibleListRows()
         {
-            return Math.Max(1, (Height - ExpandedHeaderHeight - RowPadding * 2) / RowHeight);
+            return Math.Max(1, (Height - HeaderH() - RowPadding * 2) / RowHeight);
         }
 
         /// <summary>
@@ -2437,19 +2440,19 @@ namespace StatusWidget
                     if (fast)
                     {
                         // 动画帧：用矩形 Region（极快，省 GraphicsPath 计算），结束帧再恢复圆角
-                        Region = new Region(new Rectangle(0, 0, w, h));
+                        var _or = Region; Region = new Region(new Rectangle(0, 0, w, h)); if (_or != null) _or.Dispose();
                     }
                     else
                     {
                         using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
                         {
-                            Region = new Region(path);
+                            var _or = Region; Region = new Region(path); if (_or != null) _or.Dispose();
                         }
                     }
                 }
                 else
                 {
-                    Region = null;
+                    var _or = Region; Region = null; if (_or != null) _or.Dispose();
                 }
                 Render.ResetFingerprint();
                 Invalidate();
@@ -2471,12 +2474,12 @@ namespace StatusWidget
                 {
                     using (GraphicsPath path = Theme.RoundedRect(new Rectangle(0, 0, w, h), _appearance.CornerRadius))
                     {
-                        Region = new Region(path);
+                        var _or = Region; Region = new Region(path); if (_or != null) _or.Dispose();
                     }
                 }
                 else
                 {
-                    Region = null;
+                    var _or = Region; Region = null; if (_or != null) _or.Dispose();
                 }
                 Render.ResetFingerprint();
                 Invalidate();

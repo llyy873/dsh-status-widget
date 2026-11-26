@@ -1,21 +1,18 @@
 // @impl v1-full
-// @fill DSH 鲸鱼剪影（64x64 PNG，**透明底**，base64 内嵌）
-// @why  从 D:\deep harness\resources\icon.png 去白底得到纯鲸鱼剪影，
-//       嵌入源码让 exe 自包含。透明底可融入胶囊，不再有"多余方框"。
-
+// @fill DSH 鲸鱼剪影（64x64 PNG，透明底）—— 灰色版 + 蓝色版，按任务状态切换
 using System;
 using System.Drawing;
 using System.IO;
 
 namespace StatusWidget
 {
-    /// <summary>DSH 鲸鱼剪影（懒加载 + 缓存，只加载一次）。</summary>
     public static class Logo
     {
-        private static Image _image = null;
-        private static bool _tried = false;
+        private static Image _gray = null;
+        private static Image _blue = null;
+        private static bool _triedGray, _triedBlue;
 
-        private const string Base64 =
+        private const string GrayBase64 =
             "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMA" +
             "AA7DAcdvqGQAAAxaSURBVHhe7Zt7jFx1FcdR8EUQFAEjJGBEQWh3Zu77/frd92OeO7uzu9Nuy25okbKRRwyiJBtiokEjBIxBCIkS" +
             "I0aUmEggIZo0UWyMlRDkH0MoBI1EIhBp05RH4Zjzm7ll5na3zOwW6INvcjK78/vd373nc8/vnHNvt6ec8qFG1kf69tHjwPJrPSo6" +
@@ -61,21 +58,49 @@ namespace StatusWidget
             "Rz9XbKLQ+VUHTwDl/q16k/P/OPHxI006ToX+oF/o3xFv8CCEw/bJcapBf47ofK4cAoZLnjBGOvAY0rp9wMl5ucAFkCB+4u/HuhWv" +
             "F/0Yy/lB5SDyMpmf4Fi1/BrzO35Ex/8PnDwJA8XWVaUAAAAASUVORK5CYII=";
 
-        /// <summary>取图案（首次解码，之后返回缓存）。失败返回 null。</summary>
-        public static Image Get()
+        private const string BlueBase64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMA" +
+            "AA7DAcdvqGQAAAW+SURBVHhe7Vt96J5TGJ4xRhhjlimTr/GHuvwlmsnXfJR8NTMkbbGJ8rE0w52WImQyiaRYQrKlaKtFKV8JS/hH" +
+            "8nEhIh/5SL4/ul/34bz3737f53nP877z/t79rrpav+fc55z7vs45z3Ofc95NmjSBeoBwG+PkccCWrz6GIoyjoDuxTAgXeFkj/zOK" +
+            "Y7CK2/ZUaYjRUzymVj3jcYRaItQyGseojM8KJ/vno4Q0w/3zzgUjiHCgu06NEcOYwU5ro81qxNE24GMU2QrQtgzsjwkBvNEooy3m" +
+            "CQEmBBh+ASDcFcK9/fNSDIUAEO4D4XwIF0K4oFuAEK6H8DX/vBQDFcDamw7hbAj3g3BPCKdYmQZ9GYTPQfgjhH8Zf4DwSN+WAsKZ" +
+            "EP4O4Z9a35eXoO8CQHgIhCsg3AjhexB+A+EvEP4K4bcQfqAjaIGmoBO/hvBg32YChKdkts9DeKC36QQIT9blEzzvjwDqOISPQvhb" +
+            "EFhdbvTt5oBwibPXmXMXhNO8bQ4Ibzb7hUFZcwEgXNxhRHvl592mNoQXBHWUOqN2NJtpEJ4E4bkQLoVwU2Z3atBmMwFsunuHmvB9" +
+            "CE/w/SggnBvYJy6D8DwIPw3KlPrumB20WS4AhBcHHfWL1wb97QLhV4GtsmoGbvbtKYoFgPCwhuu9DtcE/d4Z2NXhEt+WookALwed" +
+            "DIIPuH71s/pJYNeN6msYV5EAEJ4edDJI3u36B4RfBnYR34ZwVl4/R6kAzwYdDZpehIPs7e/tEjXvuDf69ufoWQAI990Ca78T16bP" +
+            "nfmyxpV/Z7nI1RDOafc8RokAi7IOdW3p9/YoCI+wpXEDhBssA/QB9INvQngihNtD+JEre8H7W4USAW7NOlzqyxMgnAHhRQUvy58h" +
+            "fExffpYT+PJETbP9s5e8H1UoEUCnWOpwlS+PAOGZEL4VOBxxM4TbWb0pto69TSc+7vuuQokAOr1Th2t9eSdAuAOEtwVOe/5hI/8U" +
+            "hLtZXc33vV3Elb7fKpQI8HTWYc/7cgjPgfCnwPnE7yE82t7iF2b1XgxsPee391aNEgEezDrU3dhe3qYKltNroD4Apc6Adyx3n5vV" +
+            "mVMhnKbCe7T3VI0SAVa5jhd4mzqAcJ6Nsg8k53JX547AJvGZ3LYuSgTQKZx3/KS3qQud4kEgOfUg5VKdZTYDnghsEi/x7ddBiQAH" +
+            "2DTNnRyzzawLCO8PgvHU5aJLwj9P1ARoum+7DnoWQAHhG86Be7xNXUA4FcJ3g6B64Wrfbl2UCrDSOaDJy/7eri4sk/RB1aXOjpm+" +
+            "zbooFWBW8Ebe5O16AYS3B8HV4eW+rV5QJICiw8HECm+XQzO8TrszK/NLq4obfDu9ookAu0P4ReDUIm+bAOGVVuc+3VUG5Ye6O4Ju" +
+            "1PdGK1NsgmIBFBCeETimlxaLva3CNkfJTu8AlgU2Zwdten6oXyNftwSNBFBAeEvgoFJ3ja1NTWa7k53Q5HZ61TXD2elM8e3lvCK3" +
+            "b4LGAiggfChwUvkqhMc525sCO70tmufs9FDD2yXqC/gVOwrveilShb4IoKhIaPQQ42Eb7U57AE10rtf7w6zNYyvOBJSfQXh+uzf1" +
+            "0TcBFH26JNFzf91xrobwOtsFfmy5hrdNvNH7Uhd9FUAB4TE24t7JUj4C4c6WguvNjx656VmgfoaXQ3h8k5/19V0AhZ3XXWVvax9Q" +
+            "Xb4O4Wm+7X5jIAIk2FtfD1HX2Vr1QXrqIaceuQ088ISBCpDDpvHhEJ5lt7bXaBprW2K9zdUkaKqvN2hsMQGGFRMC/LMH+feHkvpT" +
+            "2bbsbdThBdAfS//3YMSRBrztM2rLYKuYBXbx0r7kbRZowUjPAhtojXNsEmVTIy4cAWTxxYOc/acizehio3EKC17j0vg6D7ATYSQ+" +
+            "jXk8XYNPyETQ6dJ6YdSqOERoHIM1kD4X2oAqqP/q38NO729v/3U2RyZE6zOZdTCsTD62Rrwq8L8BVCf422bmmWoAAAAASUVORK5C" +
+            "YII=";
+
+        public static Image Get(bool blue)
         {
-            if (_tried) return _image;
-            _tried = true;
-            try
+            if (blue)
             {
-                byte[] bytes = Convert.FromBase64String(Base64);
-                using (var ms = new MemoryStream(bytes))
-                {
-                    _image = Image.FromStream(ms);
-                }
+                if (_triedBlue) return _blue != null ? _blue : Get(false);
+                _triedBlue = true;
+                _blue = Decode(BlueBase64);
+                return _blue != null ? _blue : Get(false);
             }
-            catch { _image = null; }
-            return _image;
+            if (_triedGray) return _gray;
+            _triedGray = true;
+            _gray = Decode(GrayBase64);
+            return _gray;
+        }
+        public static Image Get() { return Get(false); }
+        private static Image Decode(string b64)
+        {
+            try { byte[] bytes = Convert.FromBase64String(b64); using (var ms = new MemoryStream(bytes)) { return Image.FromStream(ms); } }
+            catch { return null; }
         }
     }
 }

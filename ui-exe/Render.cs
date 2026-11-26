@@ -151,7 +151,7 @@ namespace StatusWidget
         /// 画收起态胶囊。
         /// </summary>
         public static void DrawCollapsed(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            int badgeCount = 0, float logoFlipT = 0f)
+            int badgeCount = 0, float logoFlipT = 0f, Color logoColor = default(Color))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -179,7 +179,7 @@ namespace StatusWidget
             Rectangle logoRect = new Rectangle(logoX, bounds.Y, logoSize, bounds.Height);
             // 翻转中途淡化：t=0/1 时 alpha=1，t=0.5 时 0.4（减少和文字硬重叠）
             float logoAlpha = 0.4f + 0.6f * (float)Math.Abs(2.0 * t - 1.0);
-            DrawLogo(g, logoRect, theme, logoAlpha);
+            DrawLogo(g, logoRect, theme, logoAlpha, logoColor);
 
             // 状态文字区（随图案位置插值，避免重叠）
             // 图案在左：文字 [logoSize+4, Right-6]；图案在右：文字 [10, Right-logoSize-4]
@@ -232,30 +232,30 @@ namespace StatusWidget
         ///
         /// ⚠ Logo.Get() 是懒加载 + 缓存，这里不 new Image。
         /// </summary>
-        private static void DrawLogo(Graphics g, Rectangle rect, Theme theme, float alpha = 1f)
+        private static void DrawLogo(Graphics g, Rectangle rect, Theme theme, float alpha = 1f, Color color = default(Color))
         {
-            Image img = Logo.Get();
+            // 按 color 选蓝色/灰色图（图本身已是目标色，不需要运行时染色）
+            bool blue = color.A > 0 && ((int)color.B > (int)color.R + 20);
+            Image img = Logo.Get(blue);
             if (img != null)
             {
                 var oldMode = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 try
                 {
-                    if (alpha >= 0.999f)
+                    float a = alpha < 0f ? 0f : (alpha > 1f ? 1f : alpha);
+                    if (a >= 0.999f)
                     {
                         g.DrawImage(img, rect);
                     }
                     else
                     {
-                        // 翻转动画中途淡化（减少「图案和文字硬重叠」的突兀感）
-                        float a = alpha < 0f ? 0f : (alpha > 1f ? 1f : alpha);
                         var cm = new System.Drawing.Imaging.ColorMatrix();
-                        cm.Matrix33 = a;   // 只缩放 alpha 通道
+                        cm.Matrix33 = a;   // alpha 缩放（翻转淡化 / 透明度）
                         using (var ia = new System.Drawing.Imaging.ImageAttributes())
                         {
                             ia.SetColorMatrix(cm);
-                            g.DrawImage(img, rect, 0, 0, img.Width, img.Height,
-                                GraphicsUnit.Pixel, ia);
+                            g.DrawImage(img, rect, 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, ia);
                         }
                     }
                 }
@@ -264,8 +264,8 @@ namespace StatusWidget
             }
             else
             {
-                // 兜底：画个深色椭圆占位（图标资源异常时不留空白）
-                using (var b = new SolidBrush(Color.FromArgb(46, 50, 58)))
+                // 兜底：画个椭圆占位（图标资源异常时不留空白）
+                using (var b = new SolidBrush(color.A > 0 ? color : Color.FromArgb(46, 50, 58)))
                 {
                     var inner = new Rectangle(
                         rect.X + rect.Width / 6, rect.Y + rect.Height / 6,
@@ -327,7 +327,7 @@ namespace StatusWidget
         /// </summary>
         public static void DrawExpanded(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
             int hoverIndex, List<string> openWorkspaces, int scrollOffset, HashSet<string> stateFilter,
-            int badgeCount = 0, HashSet<string> recentlyDoneIds = null, bool flashOn = false, int headerHeight = 0)
+            int badgeCount = 0, HashSet<string> recentlyDoneIds = null, bool flashOn = false, int headerHeight = 0, Color logoColor = default(Color))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -358,7 +358,7 @@ namespace StatusWidget
                     if (openWorkspaces == null || !openWorkspaces.Contains(w)) { allWsExpanded = false; break; }
                 }
             }
-            DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter, allWsExpanded);
+            DrawStatusHeader(g, headerRect, theme, snap, a, stateFilter, allWsExpanded, logoColor);
 
             // 完成徽标（展开态在卡片右上角 = 状态行右上角）
             if (badgeCount > 0) DrawBadge(g, headerRect, badgeCount, theme);
@@ -395,14 +395,14 @@ namespace StatusWidget
         /// ⚠ 可点击 → 收起胶囊（由 Widget 处理命中）。
         /// </summary>
         private static void DrawStatusHeader(Graphics g, Rectangle bounds, Theme theme, Snapshot snap, Appearance a,
-            HashSet<string> stateFilter, bool allExpanded)
+            HashSet<string> stateFilter, bool allExpanded, Color logoColor = default(Color))
         {
             int centerY = bounds.Y + bounds.Height / 2;
 
             // ── 最左侧 DSH 鲸鱼图案（展开态也画，用户要求 E1）──
             int logoSize = Math.Min(bounds.Height, 64);
             Rectangle logoRect = new Rectangle(bounds.X, bounds.Y, logoSize, bounds.Height);
-            DrawLogo(g, logoRect, theme);
+            DrawLogo(g, logoRect, theme, 1f, logoColor);
 
             // ── 收起按钮 [◀]（右移到图案之后）──
             int btnLeft = bounds.X + logoSize + 8;

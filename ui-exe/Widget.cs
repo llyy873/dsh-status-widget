@@ -1265,6 +1265,10 @@ namespace StatusWidget
 
             // 闪烁时：改透明度或颜色（不 new Pen）
             // ⚠ 验收 10：收起态闪整块；**展开态闪那一行**（不闪整块）
+            // 鲸鱼颜色：有任务在进行/完成/卡住 → 蓝色；全空闲 → 灰色（收气/展开态统一）
+            bool logoActive = _snapshot != null && (_snapshot.Running > 0 || _snapshot.Blocked > 0 || _snapshot.Done > 0);
+            Color logoColor = logoActive ? Color.FromArgb(0x30, 0x7D, 0xE0) : Color.FromArgb(0x4A, 0x4A, 0x4A);
+
             bool flashOn = _flashing && (_flashIndex % 2 == 0);
             if (_flashing && !_expanded && flashOn)
             {
@@ -1278,12 +1282,12 @@ namespace StatusWidget
             {
                 Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex,
                     _openWorkspaces, _scrollOffset, _stateFilter, CurrentBadgeCount(),
-                    _recentlyDoneIds, flashOn, 0);
+                    _recentlyDoneIds, flashOn, 0, logoColor);
             }
             else
             {
                 // 图案左右翻转（贴左1/3时鲸鱼滑到右边，文字保持正常可读）
-                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT);
+                Render.DrawCollapsed(g, bounds, _theme, _snapshot, _appearance, CurrentBadgeCount(), _logoFlipT, logoColor);
             }
 
         }

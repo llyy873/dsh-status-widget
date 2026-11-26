@@ -178,7 +178,9 @@ namespace StatusWidget
             int logoRightX = bounds.Right - logoSize;
             int logoX = (int)Math.Round(logoLeftX + (logoRightX - logoLeftX) * t);
             Rectangle logoRect = new Rectangle(logoX, bounds.Y, logoSize, bounds.Height);
-            DrawLogo(g, logoRect, theme);
+            // 翻转中途淡化：t=0/1 时 alpha=1，t=0.5 时 0.4（减少和文字硬重叠）
+            float logoAlpha = 0.4f + 0.6f * (float)Math.Abs(2.0 * t - 1.0);
+            DrawLogo(g, logoRect, theme, logoAlpha);
 
             // 状态文字区（随图案位置插值，避免重叠）
             // 图案在左：文字 [logoSize+4, Right-6]；图案在右：文字 [10, Right-logoSize-4]
@@ -231,20 +233,39 @@ namespace StatusWidget
         ///
         /// ⚠ Logo.Get() 是懒加载 + 缓存，这里不 new Image。
         /// </summary>
-        private static void DrawLogo(Graphics g, Rectangle rect, Theme theme)
+        private static void DrawLogo(Graphics g, Rectangle rect, Theme theme, float alpha = 1f)
         {
             Image img = Logo.Get();
             if (img != null)
             {
                 var oldMode = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                try { g.DrawImage(img, rect); }
+                try
+                {
+                    if (alpha >= 0.999f)
+                    {
+                        g.DrawImage(img, rect);
+                    }
+                    else
+                    {
+                        // 翻转动画中途淡化（减少「图案和文字硬重叠」的突兀感）
+                        float a = alpha < 0f ? 0f : (alpha > 1f ? 1f : alpha);
+                        var cm = new System.Drawing.Imaging.ColorMatrix();
+                        cm.Matrix33 = a;   // 只缩放 alpha 通道
+                        using (var ia = new System.Drawing.Imaging.ImageAttributes())
+                        {
+                            ia.SetColorMatrix(cm);
+                            g.DrawImage(img, rect, 0, 0, img.Width, img.Height,
+                                GraphicsUnit.Pixel, ia);
+                        }
+                    }
+                }
                 catch { }
                 g.InterpolationMode = oldMode;
             }
             else
             {
-                // 兜底：画个深色鲸鱼形状的占位（图标资源异常时不留空白）
+                // 兜底：画个深色椭圆占位（图标资源异常时不留空白）
                 using (var b = new SolidBrush(Color.FromArgb(46, 50, 58)))
                 {
                     var inner = new Rectangle(

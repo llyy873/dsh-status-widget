@@ -221,16 +221,6 @@ namespace StatusWidget
         /// <summary>翻转动画定时器（约 60fps）</summary>
         private System.Windows.Forms.Timer _logoAnimTimer;
 
-        // ── 整个胶囊镜像翻转（拖到屏幕左 1/3 触发，翻牌动画）──
-        /// <summary>目标：是否镜像（拖到左 1/3 = true）</summary>
-        private bool _mirrorTarget = false;
-        /// <summary>当前翻牌进度 0=正常 1=完全镜像</summary>
-        private float _mirrorT = 0f;
-        private float _mirrorFrom = 0f, _mirrorTo = 0f;
-        private long _mirrorStartMs = 0;
-        private int _mirrorDurMs = 0;
-        /// <summary>翻牌动画定时器（约 60fps）</summary>
-        private System.Windows.Forms.Timer _mirrorTimer;
 
         // ── GDI 对象（全部在构造时建好，Dispose 释放）──
         private readonly System.Windows.Forms.Timer _pollTimer;     // 1 个
@@ -400,10 +390,6 @@ namespace StatusWidget
             _logoAnimTimer.Interval = 16;
             _logoAnimTimer.Tick += OnLogoAnimTick;
 
-            // 整个胶囊镜像翻牌动画定时器（约 60fps）
-            _mirrorTimer = new System.Windows.Forms.Timer();
-            _mirrorTimer.Interval = 16;
-            _mirrorTimer.Tick += OnMirrorTick;
 
             // 展开/收起：尺寸动画定时器（约 60fps）
             _sizeAnimTimer = new System.Windows.Forms.Timer();
@@ -1762,7 +1748,8 @@ namespace StatusWidget
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             double elapsed = now - _logoFlipStartMs;
             double t = _logoFlipDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _logoFlipDurMs);
-            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+            // easeInOutCubic（先慢→中快→后慢，滑动更优雅）
+            double eased = t < 0.5 ? 4.0 * t * t * t : 1.0 - Math.Pow(-2.0 * t + 2.0, 3.0) / 2.0;
 
             _logoFlipT = (float)(_logoFlipFrom + (_logoFlipTo - _logoFlipFrom) * eased);
             Render.ResetFingerprint();
@@ -1795,50 +1782,6 @@ namespace StatusWidget
             catch { }
         }
 
-        /// <summary>设置镜像目标（true=镜像）。目标变了才启动翻牌动画。</summary>
-        private void SetMirror(bool on)
-        {
-            if (_mirrorTarget == on) return;
-            _mirrorTarget = on;
-
-            float target = on ? 1f : 0f;
-            int dur = Math.Max(0, _appearance.EdgeAnimMs);
-
-            if (dur <= 0 || !IsHandleCreated)
-            {
-                _mirrorT = target;
-                Render.ResetFingerprint();
-                Invalidate();
-                return;
-            }
-
-            _mirrorFrom = _mirrorT;
-            _mirrorTo = target;
-            _mirrorStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            _mirrorDurMs = dur;
-            _mirrorTimer.Stop();
-            _mirrorTimer.Start();
-            LogMsg("[mirror] " + (on ? "镜像" : "正常") + "（翻牌动画）");
-        }
-
-        /// <summary>翻牌动画每帧。</summary>
-        private void OnMirrorTick(object sender, EventArgs e)
-        {
-            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            double elapsed = now - _mirrorStartMs;
-            double t = _mirrorDurMs <= 0 ? 1.0 : Math.Min(1.0, elapsed / _mirrorDurMs);
-            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-
-            _mirrorT = (float)(_mirrorFrom + (_mirrorTo - _mirrorFrom) * eased);
-            Render.ResetFingerprint();
-            Invalidate();
-
-            if (t >= 1.0)
-            {
-                _mirrorTimer.Stop();
-                _mirrorT = _mirrorTo;
-            }
-        }
 
         /// <summary>
         /// 隐藏时若有状态变化（卡住/完成/报错）→ 自动弹出提醒（spec §4.4-7）。

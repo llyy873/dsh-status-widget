@@ -2021,12 +2021,9 @@ namespace StatusWidget
             }
             _edgeTimer.Stop();
 
-            // 记收起前位置（只在第一次进展开态时记）
-            if (!_hasCollapsedRect)
-            {
-                _collapsedRect = Bounds;
-                _hasCollapsedRect = true;
-            }
+            // 记收起前位置/尺寸（每次展开都更新，供「展开态和胶囊同宽」+ 收起还原用）
+            _collapsedRect = Bounds;
+            _hasCollapsedRect = true;
 
             // 默认筛选：只有需处理>0 才筛卡住，否则全部（用户确认）
             InitDefaultFilter();
@@ -2100,7 +2097,24 @@ namespace StatusWidget
             int h = Math.Min(desiredHeight, maxHeight);
 
             // 宽度：内容自适应（M7），上限 720
-            int w = ComputeExpandedWidth(wa);
+            // 用户要求：展开态宽度 = 胶囊（收起态）宽度；至少能容纳状态行
+            int w;
+            if (_hasCollapsedRect && _collapsedRect.Width > 0)
+            {
+                int headerW = HeaderContentLeft + 10;
+                using (var gg = CreateGraphics())
+                {
+                    var segs0 = (_snapshot != null && _snapshot.Collapsed != null) ? _snapshot.Collapsed.Segments : null;
+                    if (segs0 != null && segs0.Count > 0)
+                        headerW = Render.MeasureStatusSegments(gg, _theme, _appearance, segs0) + HeaderContentLeft + 10;
+                }
+                w = Math.Max(_collapsedRect.Width, headerW);
+                if (w > 720) w = 720;
+            }
+            else
+            {
+                w = ComputeExpandedWidth(wa);
+            }
 
             // 位置：首次展开才智能定位，之后保持原地
             Point loc = reposition ? ComputeSmartLocation(w, h, wa) : Location;

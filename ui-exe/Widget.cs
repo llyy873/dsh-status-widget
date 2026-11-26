@@ -1278,7 +1278,7 @@ namespace StatusWidget
             {
                 Render.DrawExpanded(g, bounds, _theme, _snapshot, _appearance, _hoverIndex,
                     _openWorkspaces, _scrollOffset, _stateFilter, CurrentBadgeCount(),
-                    _recentlyDoneIds, flashOn, _collapsedPhysHeight);
+                    _recentlyDoneIds, flashOn, 0);
             }
             else
             {
@@ -2146,7 +2146,12 @@ namespace StatusWidget
 
             // 高度：状态行 + 行 + 边距，封顶工作区
             Rectangle wa = ScreenForWidget().WorkingArea;
-            int desiredHeight = ExpandedHeaderHeight + Math.Max(1, rows) * RowHeight + RowPadding * 2;
+            // ⚠ AnimateTo 的尺寸是「逻辑像素」；窗口实际高度 = 逻辑 × (96/DpiX)。
+            //   125% DPI 下逻辑 > 物理，若直接按逻辑像素算高度，窗口物理高不够 → 底部工作区被裁。
+            //   这里把「物理需求高度」× DpiScale 换成逻辑像素，保证物理上放得下所有行。
+            float dpiScale = 1f;
+            try { using (var gg2 = CreateGraphics()) { dpiScale = gg2.DpiX / 96f; } } catch { }
+            int desiredHeight = (int)Math.Round((ExpandedHeaderHeight + Math.Max(1, rows) * RowHeight + RowPadding * 2) * dpiScale);
             int maxHeight = wa.Height - 40;
             int h = Math.Min(desiredHeight, maxHeight);
 
@@ -2197,8 +2202,10 @@ namespace StatusWidget
             _sizeAnimStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _sizeAnimDurMs = dur;
 
-            // 动画期间切纯色背景：Acrylic 每次 resize 都要 DWM 重算整块模糊，非常卡
-            TrySwitchBackdropForAnim(true);
+            // 动画期间切纯色背景：Acrylic 每次 resize 都要 DWM 重算整块模糊，非常卡。
+            // ⚠ 只在「胶囊展开/收起」（宽度变化）时切；工作区展开/折叠（只变高度）不切，
+            //   否则快速点箭头会因反复切 Acrylic↔纯色而闪。
+            if (w != Width) TrySwitchBackdropForAnim(true);
 
             _sizeAnimTimer.Stop();
             _sizeAnimTimer.Start();

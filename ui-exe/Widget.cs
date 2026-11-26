@@ -793,7 +793,9 @@ namespace StatusWidget
                     break;
 
                 case PowerMode.Dnd:
-                    silent = true;
+                    // ⚠ 勿扰模式**不静音**（用户确认）：本插件是状态监控工具，
+                    //   提示音属于工具反馈，不是社交通知，勿扰时仍应可闻。
+                    //   之前 silent=true 导致用户以为"音频坏了"（实际是勿扰在拦）。
                     pollMs = Math.Max(_appearance.PollMs, 1000);
                     break;
 

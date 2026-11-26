@@ -90,7 +90,13 @@ namespace StatusWidget
             if (scale <= 0.02) return;
             volume *= scale;
 
-            double vol = Math.Max(0.02, Math.Min(1.0, volume));
+            // ⚠ 感知刻度映射（用户反馈：5% 刚好，50% 炸耳朵）
+            //   线性振幅下 5%=-26dB、50%=-6dB，差 20dB（响度差 4 倍），上半段太陡。
+            //   改成 dB 插值：锚定 5%=-26dB（保持用户现有听感），100%=0dB，
+            //   中间按 dB 均匀分布 → 50% 从 -6dB 降到 -13.7dB（轻一半，不再炸耳朵）。
+            double vol = MapVolumeToAmplitude(volume);
+            if (vol <= 0.001) return;
+
             int[] copy = beep == null ? null : (int[])beep.Clone();
             string file = audioFile;
 
@@ -429,6 +435,71 @@ namespace StatusWidget
                 return null;
             }
         }
+
+        // ════════════════════════════════════════════════════════════════
+        //  音量刻度映射
+        //
+        //  ⚠ 为什么需要映射：滑块百分比 ≠ 听感百分比。
+        //   人耳对响度的感知是**对数**的（dB），不是线性的。
+        //   线性振幅下：5% = -26dB，50% = -6dB —— 差 20dB，响度差 4 倍，
+        //   所以用户觉得「5% 刚好，50% 炸耳朵」（上半段太陡）。
+        //
+        //  曲线（dB 插值）：
+        //    滑块   5% →  -26.0 dB（振幅 5.0%）   ← 锚点，保持用户现有听感
+        //    滑块  10% →  -24.6 dB（振幅 5.9%）
+        //    滑块  25% →  -20.5 dB（振幅 9.4%）
+        //    滑块  50% →  -13.7 dB（振幅 20.7%）  ← 原来 -6dB，现在轻一半
+        //    滑块  75% →   -6.8 dB（振幅 45.5%）
+        //    滑块 100% →    0.0 dB（振幅 100%）
+        // ════════════════════════════════════════════════════════════════
+
+        /// <summary>锚点：滑块这个百分比时，振幅等于多少（保持用户现有听感）。</summary>
+        private const double VolumeAnchorSlider = 0.05;
+
+        /// <summary>锚点对应的振幅（0.05 = -26dB）。</summary>
+        private const double VolumeAnchorAmp = 0.05;
+
+        /// <summary>
+        /// 把滑块百分比映射成实际振幅（感知曲线）。
+        ///
+        /// ⚠ 公式：
+        ///   s ≤ 锚点(0.05)  → 线性到锚点振幅（保证 0% 附近可静音）
+        ///   s > 锚点        → 从锚点 dB 到 0dB 做**线性 dB 插值**
+        ///
+        /// 这样 5% 的听感完全不变（用户已验证刚好），但上半段被压平，
+        /// 50% 不再是 -6dB 而是 -13.7dB，不会炸耳朵。
+        /// </summary>
+        private static double MapVolumeToAmplitude(double slider)
+        {
+            double s = Math.Max(0.0, Math.Min(1.0, slider));
+            if (s <= 0.0) return 0.0;
+
+            // 锚点以下：线性（让 0~5% 平滑过渡到静音）
+            if (s <= VolumeAnchorSlider)
+            {
+                return VolumeAnchorAmp * (s / VolumeAnchorSlider);
+            }
+
+            // 锚点以上：dB 线性插值（-26dB → 0dB）
+            double anchorDb = 20.0 * Math.Log10(VolumeAnchorAmp);   // -26.02 dB
+            double t = (s - VolumeAnchorSlider) / (1.0 - VolumeAnchorSlider);   // 0..1
+            double db = anchorDb * (1.0 - t);                       // -26dB → 0dB
+            double amp = Math.Pow(10.0, db / 20.0);
+            return Math.Max(0.0, Math.Min(1.0, amp));
+        }
+
+        // ── 备选曲线（方案2：标准 dB 曲线，0..100% 均匀分布听觉范围）──
+        // ⚠ 未启用。若将来想改成「滑块全程均匀」，把 MapVolumeToAmplitude 的
+        //   函数体换成 MapVolumeToAmplitude_StandardDb 的实现即可。
+        //   注意：这会让 5% 从 -26dB 变成 -38dB（更轻），用户需重新适应刻度。
+        //
+        // private static double MapVolumeToAmplitude_StandardDb(double slider)
+        // {
+        //     double s = Math.Max(0.0, Math.Min(1.0, slider));
+        //     if (s <= 0.0) return 0.0;
+        //     double db = -40.0 + 40.0 * s;          // -40dB → 0dB
+        //     return Math.Max(0.0, Math.Min(1.0, Math.Pow(10.0, db / 20.0)));
+        // }
 
         /// <summary>诊断日志（写 dataDir\audio-diag.log，排查音频问题）。</summary>
         private static void Diag(string msg)

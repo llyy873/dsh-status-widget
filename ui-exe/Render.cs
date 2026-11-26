@@ -424,15 +424,15 @@ namespace StatusWidget
                 int acy = btnRect.Y + btnRect.Height / 2;
                 if (allExpanded)
                 {
-                    // ⌃ 朝上：当前全部展开，点它折叠全部
-                    g.DrawLine(arrowPen, acx - 5, acy + 3, acx, acy - 3);
-                    g.DrawLine(arrowPen, acx, acy - 3, acx + 5, acy + 3);
+                    // ⌄ 朝下：**当前全部展开**（用户定：图1 图标配图2 全展开状态）
+                    g.DrawLine(arrowPen, acx - 5, acy - 3, acx, acy + 3);
+                    g.DrawLine(arrowPen, acx, acy + 3, acx + 5, acy - 3);
                 }
                 else
                 {
-                    // ⌄ 朝下：点它展开全部工作区
-                    g.DrawLine(arrowPen, acx - 5, acy - 3, acx, acy + 3);
-                    g.DrawLine(arrowPen, acx, acy + 3, acx + 5, acy - 3);
+                    // ⌃ 朝上：**当前折叠**（用户定：图3 图标配图4 折叠状态）
+                    g.DrawLine(arrowPen, acx - 5, acy + 3, acx, acy - 3);
+                    g.DrawLine(arrowPen, acx, acy - 3, acx + 5, acy + 3);
                 }
             }
 

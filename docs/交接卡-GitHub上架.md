@@ -1,4 +1,4 @@
-﻿# 交接卡：GitHub 上架
+# 交接卡：GitHub 上架
 
 > **接手人只需按本卡执行即可完成上架。** 所有代码和文档已就绪，只差 push。
 
@@ -23,27 +23,26 @@
 
 | 分支 | HEAD | 提交数 | 说明 |
 | --- | --- | --- | --- |
-| **main** | `b85ae69` | 115 | 星标版（需 `@michengai/dsh-archive-manager`） |
-| **plain** | `c165342` | 123 | 原版（零依赖） |
-| `feature/multi-status` | `ce8db32` | — | 旧特性分支，**不推送** |
+| **main** | `2eaf6e8` | 116 | 星标版（需 `@michengai/dsh-archive-manager`） |
+| **plain** | `f5e2864` | 125 | 原版（零依赖） |
+| `feature/multi-status` | `43c5b6d` | 16 | 旧特性分支，**不推送** |
 
 > main 和 plain **功能完全一致**，差异只在收藏星标。plain 落后 0 个提交。
 
-### ⚠ 待处理的 git 配置
+### ✅ git 配置（已完成）
 
 ```
-user.name  = dsh-agent        ← 建议改成 llyy873
-user.email = agent@local      ← ⚠ 无效邮箱，GitHub 不会关联到你的账号
+user.name  = llyy873
+user.email = 349137252+llyy873@users.noreply.github.com
 remote     = 未配置
 ```
 
-**必须改**（否则提交记录不显示在你的 GitHub 主页）：
+**提交历史已重写**（2026-11-27）：
+- 125 个提交的作者/提交者全部改为 `llyy873 <349137252+llyy873@users.noreply.github.com>`
+- 提交信息、时间戳、文件内容、树结构**完全未变**
+- 备份：`dsh-status-widget-backup-20261127-132112.bundle`（630KB）
 
-```powershell
-cd "C:\Users\llyy\Downloads\插件制作\dsh-status-widget"
-git config user.name "llyy873"
-git config user.email "你的GitHub邮箱@example.com"
-```
+> GitHub 侧已开启「保持我的电子邮件地址私密」，该 noreply 邮箱被认可。
 
 ---
 

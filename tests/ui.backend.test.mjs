@@ -287,6 +287,55 @@ test('CP-1 编译成功', async () => {
   assert.ok(calls[0].args.includes('/target:winexe'))
 })
 
+// ⚠ 回归：源文件漏传 → CS2008「未指定源文件」+ CS5001「找不到 Main」。
+//   这个 bug 从初始提交就存在，编译器只在真编译时才暴露，单测必须锁住。
+test('CP-1b 源文件必须全部出现在 args 里', async () => {
+  const calls = []
+  // ⚠ 用真实 Windows 路径：源文件以盘符开头，才能验证「不带 / 前缀」这条
+  await compile({
+    cscPath: 'csc.exe',
+    sourceDir: 'C:\\plug\\ui-exe',
+    outputPath: 'C:\\data\\build\\Widget.exe',
+    exec: async (cmd, args) => { calls.push({ cmd, args }); return { code: 0 } },
+  })
+  const args = calls[0].args
+  for (const name of ['Models.cs', 'Widget.cs', 'Render.cs', 'Audio.cs', 'Logo.cs']) {
+    assert.ok(args.some(a => a.endsWith(name)), `args 里缺源文件 ${name}`)
+  }
+  // 源文件必须在最后，且不能带 / 前缀（csc 靠这个区分开关和源文件）
+  const tail = args[args.length - 1]
+  assert.ok(tail.endsWith('.cs'), `最后一个参数应是源文件，实际是 ${tail}`)
+  assert.ok(!tail.startsWith('/'), `源文件不能带 / 前缀，实际是 ${tail}`)
+})
+
+test('CP-1d 必须带 /utf8output（否则中文错误乱码）', async () => {
+  const calls = []
+  await compile({
+    cscPath: 'csc.exe',
+    sourceDir: 'C:\\plug\\ui-exe',
+    outputPath: 'C:\\data\\build\\Widget.exe',
+    exec: async (cmd, args) => { calls.push({ cmd, args }); return { code: 0 } },
+  })
+  assert.ok(
+    calls[0].args.includes('/utf8output'),
+    '缺 /utf8output → csc 按 GBK 输出，中文错误会变成乱码',
+  )
+})
+
+test('CP-1c 传了 sources 就用传入的，不混入默认列表', async () => {
+  const calls = []
+  await compile({
+    cscPath: 'csc.exe',
+    sourceDir: '/ui-exe',
+    outputPath: '/build/Widget.exe',
+    sources: ['Only.cs'],
+    exec: async (cmd, args) => { calls.push({ cmd, args }); return { code: 0 } },
+  })
+  const args = calls[0].args
+  assert.ok(args.some(a => a.endsWith('Only.cs')))
+  assert.ok(!args.some(a => a.endsWith('Widget.cs')), '不该混入默认列表')
+})
+
 test('CP-2 编译失败返回错误', async () => {
   const r = await compile({
     cscPath: 'csc.exe',
@@ -328,6 +377,58 @@ test('CP-4 源码比 exe 新 → 编译', async () => {
 test('CP-5 缺 exec 返回错误（不崩）', async () => {
   const r = await compile({ cscPath: 'x', sourceDir: '/a', outputPath: '/b' })
   assert.equal(r.ok, false)
+})
+
+// ⚠ csc.exe 把编译错误写到 stdout（不是 stderr）。只读 stderr 会让错误信息全丢。
+test('CP-6 错误在 stdout、stderr 空 → message 含 stdout 内容', async () => {
+  const warns = []
+  const r = await compile({
+    cscPath: 'csc.exe',
+    sourceDir: '/ui-exe',
+    outputPath: '/build/Widget.exe',
+    exec: async () => ({ code: 1, stdout: 'CS9999 假错误', stderr: '' }),
+    logger: { warn: m => warns.push(m), info: () => {} },
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 1)
+  assert.ok(r.message.includes('CS9999'), `message 应含 stdout：${r.message}`)
+  assert.equal(r.stdout, 'CS9999 假错误')
+  assert.equal(r.stderr, '')
+  assert.ok(warns.some(w => w.includes('CS9999')), '日志里也要能看到 stdout')
+})
+
+test('CP-7 两路都空 → message 回退 compile failed（不返回空串）', async () => {
+  const r = await compile({
+    cscPath: 'csc.exe',
+    sourceDir: '/ui-exe',
+    outputPath: '/build/Widget.exe',
+    exec: async () => ({ code: 1, stdout: '', stderr: '' }),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.message, 'compile failed')
+})
+
+test('CP-8 错误在 stderr、stdout 空 → message 含 stderr 内容（不回归）', async () => {
+  const r = await compile({
+    cscPath: 'csc.exe',
+    sourceDir: '/ui-exe',
+    outputPath: '/build/Widget.exe',
+    exec: async () => ({ code: 1, stdout: '', stderr: 'fatal error CS0016' }),
+  })
+  assert.equal(r.ok, false)
+  assert.ok(r.message.includes('CS0016'), `message 应含 stderr：${r.message}`)
+})
+
+test('CP-9 两路都有 → message 两段都在', async () => {
+  const r = await compile({
+    cscPath: 'csc.exe',
+    sourceDir: '/ui-exe',
+    outputPath: '/build/Widget.exe',
+    exec: async () => ({ code: 1, stdout: 'warning CS0162', stderr: 'error CS0016' }),
+  })
+  assert.equal(r.ok, false)
+  assert.ok(r.message.includes('CS0162'))
+  assert.ok(r.message.includes('CS0016'))
 })
 
 // ══ backend-exe / backend-ps1 ═══════════════════════════

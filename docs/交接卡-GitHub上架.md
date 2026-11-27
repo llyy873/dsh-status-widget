@@ -4,6 +4,9 @@
 
 **最后更新**：2026-11-27 13:30
 **当前状态**：✅ 本地完全就绪，❌ 未推送（无 remote）
+**闸门状态**：⚠️ 本目录（`C:\Users\llyy\Downloads\插件制作\dsh-status-widget`）**无 `docs/specs/`，未解锁**。
+本卡正文的 `git remote add` / `git push` 属命令执行，不受闸门限制；但只要涉及**改文件**（改版本号、改 CHANGELOG、同步 plain），
+新 session 第一次 `write` 会被拦，且报错只说「缺需求文档」。届时需先建 spec 并 `/gate`。
 
 ---
 

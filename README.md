@@ -12,7 +12,7 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| **星标版**（推荐） | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | ❗需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) |
+| **星标版**（推荐） | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 可选：另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
 | **原版**（零依赖） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用 |
 
 - **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`
@@ -138,10 +138,12 @@ git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
 2. 在 DSH 里启用插件
 3. 首次启动会自动编译 C#（约 3-5 秒），胶囊出现
 
-### 星标版额外步骤
+### 星标版额外步骤（可选）
+
+只想看状态、不要金色 ★ → **跳过这步，胶囊照常工作**。
 
 ```powershell
-# 在 DSH 里安装 archive-manager
+# 在 DSH 里安装 archive-manager（仅为了让 ★ 显示）
 # 设置 → 插件 → 安装 @michengai/dsh-archive-manager
 ```
 

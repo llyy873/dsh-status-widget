@@ -10,6 +10,18 @@ const fakeReact = {
   useState: (init) => [init, () => {}],
   useEffect: () => {},
   useCallback: (fn) => fn,
+  // ⚠ client.js 用 class 做错误边界（React 错误边界只支持 class），
+  //   所以假 React 必须有 Component，否则 class extends undefined 直接崩。
+  Component: class Component {
+    constructor(props) {
+      this.props = props
+      this.state = {}
+    }
+    setState(next) {
+      // 诊断不真渲染，只要不抛即可
+      this.state = { ...this.state, ...(typeof next === 'object' ? next : {}) }
+    }
+  },
 }
 
 globalThis.window = {

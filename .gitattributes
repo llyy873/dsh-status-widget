@@ -1,21 +1,21 @@
-﻿# 统一行尾（Windows 项目，C# 用 CRLF 更安全）
+# unify line endings (Windows project, CRLF is safer for C#)
 * text=auto eol=lf
 *.cs text eol=crlf
 *.manifest text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# 二进制文件不要做行尾转换
+# binary files: no line-ending conversion
 *.png binary
 *.jpg binary
 *.ico binary
 *.exe binary
 *.dll binary
 
-# 语言统计（GitHub 用）
+# language stats (for GitHub)
 *.cs linguist-language=C#
 *.js linguist-language=JavaScript
 *.mjs linguist-language=JavaScript
 
-# 文档
+# docs
 *.md text eol=lf

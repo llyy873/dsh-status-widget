@@ -124,7 +124,7 @@ DSH 设置里的一整页：
 git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 
-# 或星标版（需另装 archive-manager）
+# 或星标版（可选另装 archive-manager 才有 ★）
 git clone -b main https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 ```

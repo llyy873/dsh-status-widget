@@ -12,9 +12,8 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| 星标版 | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | ❗需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) |
+| 星标版 | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 可选：另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
 | **原版**（零依赖，**本分支**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ **装了就能用** |
-
 - **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`
 - **只想状态胶囊、不想装任何额外插件** → 用 `plain`（本分支）
 
@@ -211,10 +210,12 @@ client.js（React）            ← 跑在 DSH 设置页里
 - **两者不共享内存**，只通过 JSON 文件通信，互不影响
 
 **代码规模**：
-- host JS：4395 行（`lib/`，分 core/io/state/ui 四层）
-- native C#：5904 行（`ui-exe/`，`Widget.cs` 3054 行分 14 区）
+- host JS：约 4900 行（`lib/`，分 core/io/state/ui 四层）
+- native C#：约 6800 行（`ui-exe/`，`Widget.cs` 3054 行分 14 区）
 - client：1253 行（设置页，分 6 区）
-- 测试：315 个用例（17 个文件）
+- 测试：325 个用例（18 个文件）
+
+> 行数只是量级参考，会随开发变动；精确值用 `git show HEAD:<path> | Measure-Object -Line` 实测。
 
 详细架构见 [docs/架构.md](./docs/架构.md)。
 

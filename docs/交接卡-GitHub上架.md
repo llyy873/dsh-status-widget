@@ -2,8 +2,8 @@
 
 > **接手人只需按本卡执行即可完成上架。** 代码、文档、CI、提交历史全部就绪，只差 push。
 
-**最后更新**：2026-11-28 13:31（本次同步）
-**当前状态**：✅ 本地完全就绪，⏳ 待推送（无 remote；2026-11-28 已把交接卡同步到当前状态）
+**最后更新**：2026-11-28 13:34（已完成上架）
+**当前状态**：✅ **已上架（Public）** —— 2026-11-28 已推送 `main` + `plain`，默认分支 `main`
 **闸门状态**：⚠️ 本目录（`C:\Users\llyy\Downloads\插件制作\dsh-status-widget`）**无 `docs/specs/`，未解锁**。
 本卡正文的 `git remote add` / `git push` 属命令执行，不受闸门限制；但只要涉及**改文件**（改版本号、改 CHANGELOG、同步 plain），
 新 session 第一次 `write` 会被拦，且报错只说「缺需求文档」。届时需先建 spec 并 `/gate`。
@@ -28,8 +28,8 @@
 
 | 分支 | HEAD（完整） | 提交数 | 说明 |
 | --- | --- | --- | --- |
-| **main** | `2787d588d6ee95262a2ab8b3c61334044ace08be` | 133 | 星标版（需 `@michengai/dsh-archive-manager`） |
-| **plain** | `6d5075b6791baf09a0f96d1dda6cf811bf29673f` | 159 | 原版（零依赖） |
+| **main** | `42665a966a4b1ab1b0c062fd28760f4b2e90dd40` | 134 | 星标版（需 `@michengai/dsh-archive-manager`） |
+| **plain** | `7e283e5946bb806a341119b8fb2db8ca975d62ee` | 161 | 原版（零依赖） |
 | ~~`feature/multi-status`~~ | — | — | 已于 2026-11-28 删除，**不推送** |
 
 > main 和 plain **功能完全一致**，差异只在收藏星标。plain 落后 0 个提交。
@@ -307,6 +307,23 @@ git push origin plain
 | 本地仓库 | `C:\Users\llyy\Downloads\插件制作\dsh-status-widget` |
 | 插件运行目录 | `%USERPROFILE%\.dsh\dsh-status-widget`（配置/日志/exe） |
 | DSH 插件安装目录 | `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-status-widget`（Junction 指向本地） |
+
+---
+
+## 九、上架结果（2026-11-28）
+
+| 项 | 值 |
+| --- | --- |
+| 仓库 | https://github.com/llyy873/dsh-status-widget |
+| 可见性 | **Public** |
+| 默认分支 | `main` |
+| 推送分支 | `main`、`plain`（首次推送：main `42665a9`/134 提交、plain `7e283e5`/161 提交） |
+| Description | DSH 桌面状态悬浮胶囊 —— 会话状态钉在桌面角落 |
+| Topics | dsh-plugin / deepseek-harness / cordis / desktop-widget / windows / winforms |
+| remote | `origin` → https://github.com/llyy873/dsh-status-widget.git |
+| CI | 推送即触发 `.github/workflows/ci.yml`（matrix: main / plain）→ https://github.com/llyy873/dsh-status-widget/actions |
+
+> ⚠ 上表分支 SHA 为**首次推送时**的值；此后每次文档提交都会把 HEAD 前移，实际以 `git rev-parse <branch>` / `git ls-remote --heads origin` 为准。
 
 ---
 

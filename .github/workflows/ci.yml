@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -46,14 +46,15 @@ jobs:
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           $wpf = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF"
           $out = "$env:TEMP\_ci_check.exe"
-          $src = Get-ChildItem "ui-exe\*.cs" | ForEach-Object { "`"$($_.FullName)`"" }
-          $args = @(
-            "/nologo", "/target:winexe", "/optimize+", "/out:$out",
-            "/win32manifest:`"ui-exe\app.manifest`"",
+          # ⚠ 不要给源文件路径手工加引号：splat 到原生 csc 时引号会变成文件名的一部分（CS2001）
+          $src = Get-ChildItem "ui-exe\*.cs" | ForEach-Object { $_.FullName }
+          $cscArgs = @(
+            "/nologo", "/target:winexe", "/optimize+", "/utf8output", "/out:$out",
+            "/win32manifest:ui-exe\app.manifest",
             "/r:System.dll", "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
             "/r:System.Core.dll", "/r:System.Web.Extensions.dll", "/r:Microsoft.CSharp.dll",
             "/r:$wpf\PresentationCore.dll", "/r:$wpf\WindowsBase.dll"
           ) + $src
-          & $csc @args
+          & $csc @cscArgs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Write-Host "C# compile OK"

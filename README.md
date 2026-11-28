@@ -275,7 +275,7 @@ $env:DSH_STATUS_WIDGET_DIAG = '1'
 - **单显示器**（多显示器接口已预留，未完全实现）
 - **MP3 依赖 WPF**（首次播放会加载 PresentationCore，内存 +14MB）
 - **音频格式**：WAV 走 SoundPlayer，MP3/WMA/M4A 走 WPF MediaPlayer
-- **没有右键菜单**（计划中）
+- **右键菜单**：仅「退出」
 
 ---
 

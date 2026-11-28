@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "title": { "zh": "DSH 插件索引（llyy873）", "en": "DSH Plugin Index (llyy873)" },
+  "description": { "zh": "自建 DSH 插件索引源", "en": "Self-hosted DSH plugin index" },
+  "metadata": { "categories": {}, "labels": {}, "sortKeys": {} },
+  "plugins": [
+    {
+      "name": "dsh-status-widget",
+      "title": { "zh": "桌面状态悬浮胶囊", "en": "Desktop Status Widget" },
+      "description": {
+        "zh": "把 DSH 会话状态钉在桌面角落；零依赖原版（Windows）",
+        "en": "Pin DSH session status to a desktop corner; zero-dependency build (Windows)"
+      },
+      "icon": "https://raw.githubusercontent.com/llyy873/dsh-status-widget/main/icon.svg",
+      "author": "llyy873",
+      "homepage": "https://github.com/llyy873/dsh-status-widget",
+      "repository": { "url": "https://github.com/llyy873/dsh-status-widget" },
+      "metadata": {
+        "keywords": ["dsh-plugin", "desktop-widget", "status", "windows"],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1795845122,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/llyy873/dsh-status-widget.git",
+            "commit": "7d4fa5d481c4b867aa20752b5eb31a7a70affb9f"
+          },
+          "engines": { "dsh": ">=0.2.2-rc.5" }
+        }
+      ]
+    }
+  ]
+}

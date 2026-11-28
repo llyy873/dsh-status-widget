@@ -12,11 +12,11 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| **星标版**（推荐） | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 可选：另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
-| **原版**（零依赖） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用 |
+| **原版**（零依赖，**推荐**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用，不装任何额外插件 |
+| **星标版** | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
 
-- **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`
-- **只想状态胶囊、不装额外插件** → 用 `plain`
+- **推荐：只想状态胶囊、不装额外插件** → 用 `plain`（零依赖，装了就能用）
+- **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`（需另装 archive-manager）
 
 > 星标版**没装 archive-manager 也不会报错**，只是不显示 ★，其它功能全部正常。
 
@@ -121,12 +121,12 @@ DSH 设置里的一整页：
 ### 方式一：git clone（推荐）
 
 ```powershell
-# 星标版
-git clone -b main https://github.com/llyy873/dsh-status-widget.git `
+# 推荐：零依赖原版（plain）
+git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 
-# 或原版（零依赖）
-git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
+# 需要金色 ★ 时用星标版（main，需另装 archive-manager）
+git clone -b main https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 ```
 
@@ -160,7 +160,7 @@ git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
 | 点胶囊 | 展开列表 |
 | 点鲸鱼图标 | 收起/展开（贴边时会翻转方向） |
 | 拖动 | 移动位置（拖到边缘自动吸附） |
-| 右键 | 暂时没有菜单（计划中） |
+| 右键 | 弹出菜单：退出 |
 
 ### 贴边隐藏
 

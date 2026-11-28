@@ -202,7 +202,7 @@ tests/         315 个用例（17 个文件）
 | --- | --- | --- |
 | 收藏星标 ★ | ✅ 有 | ❌ 无 |
 | 外部依赖 | ❗`@michengai/dsh-archive-manager` | ✅ 零依赖 |
-| README 推荐标记 | 在 main | **在 plain** |
+| README 推荐标记 | **推荐 `plain`（零依赖）** | **推荐 `plain`（本分支）** |
 | `package.json` description | 星标版 | 原版·零依赖 |
 | `dsh.optionalPeerPlugins` | 有 | 无 |
 | 代码差异 | — | 少 `Pinned` 字段 + `★` 绘制 |
@@ -270,7 +270,7 @@ git push origin plain
 - **仅 Windows**（依赖 WinForms + DWM + WASAPI）
 - **单显示器**（多显示器接口已预留，未完全实现）
 - **MP3 首次播放**会加载 WPF（内存 +14MB，不释放）
-- **无右键菜单**（计划中）
+- **右键菜单**：仅「退出」
 - **MP3 依赖 WPF**（本机实测 MCI/WMP/MF 全失败，唯一可用路径）
 
 ---

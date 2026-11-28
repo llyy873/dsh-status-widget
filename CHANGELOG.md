@@ -2,9 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.1.0] - 2026-11-26
+## [0.1.0] - 2026-11-28
 
 首个可用版本。
+
+> 已于 2026-11-28 发布到 GitHub Releases：https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.0
 
 ### 功能
 
@@ -24,14 +26,14 @@
 - **三层架构**：host JS（Cordis）+ native C#（WinForms）+ client（React）
 - **数据契约**：`snapshot.json` 解耦 host 与 exe
 - **音频**：WAV 走 SoundPlayer + 自缩放 PCM；MP3/WMA/M4A 走 WPF MediaPlayer
-- **测试**：315 个用例（17 个文件）
+- **测试**：331 个用例（19 个文件）
 
 ### 已知限制
 
 - 仅 Windows
 - 单显示器（多显示器接口预留）
 - MP3 首次播放会加载 WPF（内存 +14MB）
-- 无右键菜单
+- 右键菜单：仅「退出」
 
 ---
 

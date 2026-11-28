@@ -12,13 +12,13 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| **原版**（零依赖，**本分支**，**推荐**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用，不装任何额外插件 |
+| **原版**（零依赖，**推荐**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用，不装任何额外插件 |
 | **星标版** | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
 
-- **推荐：只想状态胶囊、不装任何额外插件** → 用 `plain`（本分支，零依赖，装了就能用）
+- **推荐：只想状态胶囊、不装额外插件** → 用 `plain`（零依赖，装了就能用）
 - **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`（需另装 archive-manager）
 
-> 本分支已**彻底移除**星标代码（不含任何 archive-manager 相关逻辑）。
+> 星标版**没装 archive-manager 也不会报错**，只是不显示 ★，其它功能全部正常。
 
 ---
 
@@ -53,7 +53,7 @@
 🐋  ⌄  ● 进行中 1  03:20
 ────────────────────────
 📁 插件制作                    2 ›
-     ● DSH 状态组件规格文档
+   ★ ● DSH 状态组件规格文档
      ● dsh 插件规范与需求
 📁 default-workspace           9 ›
      ● 学校软件源码
@@ -121,7 +121,7 @@ DSH 设置里的一整页：
 ### 方式一：git clone（推荐）
 
 ```powershell
-# 推荐：零依赖原版（本分支 plain）
+# 推荐：零依赖原版（plain）
 git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 
@@ -132,13 +132,29 @@ git clone -b main https://github.com/llyy873/dsh-status-widget.git `
 
 然后在 DSH 里：**设置 → 插件 → 启用 `dsh-status-widget`**
 
-### 方式二：手动下载
+### 方式二：直接下载 ZIP（无需 git）
 
-1. 下载 ZIP 并解压到 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-status-widget`
+到 [最新 Release](https://github.com/llyy873/dsh-status-widget/releases/latest) 下载对应 ZIP：
+
+| 你想装 | 下载文件 |
+| --- | --- |
+| 原版（零依赖，推荐） | `dsh-status-widget-plain-v0.1.0.zip` |
+| 星标版（需 archive-manager） | `dsh-status-widget-main-v0.1.0.zip` |
+
+1. 解压，把里面的 `dsh-status-widget\` 文件夹放到 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-status-widget`
 2. 在 DSH 里启用插件
 3. 首次启动会自动编译 C#（约 3-5 秒），胶囊出现
 
-> **本分支零依赖**，不需要安装任何额外插件。
+### 星标版额外步骤（可选）
+
+只想看状态、不要金色 ★ → **跳过这步，胶囊照常工作**。
+
+```powershell
+# 在 DSH 里安装 archive-manager（仅为了让 ★ 显示）
+# 设置 → 插件 → 安装 @michengai/dsh-archive-manager
+```
+
+装完后，在 DSH 侧栏给会话点 ☆，胶囊就会显示金色 ★。
 
 ---
 
@@ -211,12 +227,10 @@ client.js（React）            ← 跑在 DSH 设置页里
 - **两者不共享内存**，只通过 JSON 文件通信，互不影响
 
 **代码规模**：
-- host JS：约 4900 行（`lib/`，分 core/io/state/ui 四层）
-- native C#：约 6800 行（`ui-exe/`，`Widget.cs` 3054 行分 14 区）
+- host JS：4395 行（`lib/`，分 core/io/state/ui 四层）
+- native C#：5904 行（`ui-exe/`，`Widget.cs` 3068 行分 14 区）
 - client：1253 行（设置页，分 6 区）
-- 测试：325 个用例（18 个文件）
-
-> 行数只是量级参考，会随开发变动；精确值用 `git show HEAD:<path> | Measure-Object -Line` 实测。
+- 测试：331 个用例（19 个文件）
 
 详细架构见 [docs/架构.md](./docs/架构.md)。
 

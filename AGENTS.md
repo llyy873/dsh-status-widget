@@ -15,7 +15,7 @@
 | 入口 | `lib/host.js` 的 `export function apply(ctx)` |
 | 客户端 | `client.js`（React，设置页） |
 | 原生层 | `ui-exe/*.cs` → 编译成 `build/Widget.exe` |
-| 测试 | `node tests/all.mjs` → **329 用例 / 19 文件** |
+| 测试 | `node tests/all.mjs` → **331 用例 / 19 文件** |
 | 数据目录 | `%USERPROFILE%\.dsh\dsh-status-widget\`（`DSH_HOME` 可覆盖） |
 | 分支 | `main`（有星标）/ `plain`（无星标，零依赖） |
 
@@ -128,7 +128,7 @@ return { ok: false, code: result.code, stdout, stderr, message }
 ```powershell
 cd "C:\Users\llyy\Downloads\插件制作\dsh-status-widget"
 
-node tests/all.mjs                 # 全部（329 用例 / 19 文件），必须全绿
+node tests/all.mjs                 # 全部（331 用例 / 19 文件），必须全绿
 node tests/diag.verify-client.mjs  # client.js 能否被 DSH 加载
 node tests/diag.apply-smoke.mjs    # host apply() 能否跑起来
 node tests/diag.restart-smoke.mjs  # 崩溃后能否自动重启（隔离）
@@ -227,7 +227,7 @@ dsh-status-widget/
 │   ├── Logo.cs                 131 行  base64 PNG 鲸鱼
 │   └── Fonts.cs                 55 行  字体复用 + 回退
 ├── client.js                  1253 行  设置页，**6 区**
-└── tests/                     19 文件 / 3917 行 / 329 用例
+└── tests/                     19 文件 / 3917 行 / 331 用例
 ```
 
 > 上表行数取自工作区实测（`2026-11-28`）。改动代码后请重新实测，别凭记忆填。
@@ -395,7 +395,7 @@ node tests/all.mjs
 ## 7. 提交前检查清单
 
 ```
-[ ] node tests/all.mjs            → 329 全绿，fail = 0
+[ ] node tests/all.mjs            → 331 全绿，fail = 0
 [ ] node tests/diag.verify-client.mjs → exit 0
 [ ] node tests/diag.apply-smoke.mjs   → exit 0，编译成功，无残留进程
 [ ] C# 编译 0 错误

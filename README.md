@@ -132,9 +132,16 @@ git clone -b main https://github.com/llyy873/dsh-status-widget.git `
 
 然后在 DSH 里：**设置 → 插件 → 启用 `dsh-status-widget`**
 
-### 方式二：手动下载
+### 方式二：直接下载 ZIP（无需 git）
 
-1. 下载 ZIP 并解压到 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-status-widget`
+到 [最新 Release](https://github.com/llyy873/dsh-status-widget/releases/latest) 下载对应 ZIP：
+
+| 你想装 | 下载文件 |
+| --- | --- |
+| 原版（零依赖，推荐） | `dsh-status-widget-plain-v0.1.0.zip` |
+| 星标版（需 archive-manager） | `dsh-status-widget-main-v0.1.0.zip` |
+
+1. 解压，把里面的 `dsh-status-widget\` 文件夹放到 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-status-widget`
 2. 在 DSH 里启用插件
 3. 首次启动会自动编译 C#（约 3-5 秒），胶囊出现
 
@@ -221,9 +228,9 @@ client.js（React）            ← 跑在 DSH 设置页里
 
 **代码规模**：
 - host JS：4395 行（`lib/`，分 core/io/state/ui 四层）
-- native C#：5904 行（`ui-exe/`，`Widget.cs` 3054 行分 14 区）
+- native C#：5904 行（`ui-exe/`，`Widget.cs` 3068 行分 14 区）
 - client：1253 行（设置页，分 6 区）
-- 测试：315 个用例（17 个文件）
+- 测试：331 个用例（19 个文件）
 
 详细架构见 [docs/架构.md](./docs/架构.md)。
 

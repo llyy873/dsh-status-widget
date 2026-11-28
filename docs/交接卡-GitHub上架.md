@@ -2,8 +2,8 @@
 
 > **接手人只需按本卡执行即可完成上架。** 代码、文档、CI、提交历史全部就绪，只差 push。
 
-**最后更新**：2026-11-27 13:30
-**当前状态**：✅ 本地完全就绪，❌ 未推送（无 remote）
+**最后更新**：2026-11-28 13:31（本次同步）
+**当前状态**：✅ 本地完全就绪，⏳ 待推送（无 remote；2026-11-28 已把交接卡同步到当前状态）
 **闸门状态**：⚠️ 本目录（`C:\Users\llyy\Downloads\插件制作\dsh-status-widget`）**无 `docs/specs/`，未解锁**。
 本卡正文的 `git remote add` / `git push` 属命令执行，不受闸门限制；但只要涉及**改文件**（改版本号、改 CHANGELOG、同步 plain），
 新 session 第一次 `write` 会被拦，且报错只说「缺需求文档」。届时需先建 spec 并 `/gate`。
@@ -20,19 +20,26 @@
 | 目标仓库 | `https://github.com/llyy873/dsh-status-widget` |
 | 版本 | `0.1.0` |
 | 测试 DSH 版本 | `0.2.2-rc.5` |
-| 跟踪文件 | 96 个 |
-| 代码行数 | 10504 行（lib + ui-exe） |
+| 跟踪文件 | 101 个 |
+| 代码行数 | 12245 行（lib 5390 + ui-exe 6855） |
 | 工作区 | ✅ 干净 |
 
 ### 分支状态
 
 | 分支 | HEAD（完整） | 提交数 | 说明 |
 | --- | --- | --- | --- |
-| **main** | `28a380a7f9db18aa88f06d8cb75fb059b571f149` | 117 | 星标版（需 `@michengai/dsh-archive-manager`） |
-| **plain** | `667e273ea1be83de552517fa5d4a489d2d1e02b0` | 127 | 原版（零依赖） |
-| `feature/multi-status` | `43c5b6d105009a5c8c55af33e9605fea4232bed5` | 16 | 旧特性分支，**不推送** |
+| **main** | `2787d588d6ee95262a2ab8b3c61334044ace08be` | 133 | 星标版（需 `@michengai/dsh-archive-manager`） |
+| **plain** | `6d5075b6791baf09a0f96d1dda6cf811bf29673f` | 159 | 原版（零依赖） |
+| ~~`feature/multi-status`~~ | — | — | 已于 2026-11-28 删除，**不推送** |
 
 > main 和 plain **功能完全一致**，差异只在收藏星标。plain 落后 0 个提交。
+>
+> **2026-11-28 本次同步要点**：
+> - **推荐口径改为「零依赖原版 plain」**：README（两分支）与下方差异表已把「推荐」标记从星标版移到 plain；GitHub 默认分支仍保持 main。
+> - 修复两个 bug 并已同步两分支：①右键菜单崩溃（`0351663`，延迟 Dispose + UI 线程异常兜底 + 重启可观测）；②胶囊 header 计时不同步（`d4ddc66`，计时只算 running 会话）。
+> - 测试 **331 用例 / 19 文件**全绿（main、plain 均 331）。
+> - 顺带修正 README/交接卡里「右键无菜单（计划中）」的过期描述（实际已支持「右键→退出」）。
+> - 分支表 HEAD/提交数为本次书写时的值；实际以 `git push` 时 HEAD 为准。
 
 ### ✅ git 配置（已完成）
 
@@ -127,7 +134,7 @@ git push origin plain
 
 - 访问 `https://github.com/llyy873/dsh-status-widget/actions`
 - 应该看到 **2 个 job**（matrix: main / plain）
-- 每个 job 跑 3 步：JS 语法检查 → 315 个测试 → C# 编译
+- 每个 job 跑 3 步：JS 语法检查 → 331 个测试 → C# 编译
 
 **如果失败**，检查点：
 
@@ -145,9 +152,9 @@ git push origin plain
 
 ```
 lib/           host JS（Cordis 插件，分 core/io/state/ui 四层）
-ui-exe/        native C#（WinForms，Widget.cs 3054 行分 14 区）
+ui-exe/        native C#（WinForms，Widget.cs 3068 行分 14 区）
 client.js      设置页（React，分 6 区）
-tests/         315 个用例（17 个文件）
+tests/         331 个用例（19 个文件）
 ```
 
 ### 开源必备文件（全部就绪）
@@ -155,7 +162,7 @@ tests/         315 个用例（17 个文件）
 | 文件 | 说明 |
 | --- | --- |
 | `LICENSE` | MIT |
-| `README.md` | 181 行：截图/功能/安装/配置/架构/排障/贡献 |
+| `README.md` | ~310 行：截图/功能/安装/配置/架构/排障/贡献 |
 | `CHANGELOG.md` | 0.1.0 版本历史 |
 | `package.json` | 含 author/repository/bugs/homepage |
 | `.gitignore` | 排除 node_modules/build/test-data/日志 |

@@ -272,6 +272,69 @@ test('SV-10 status 反映状态', async () => {
   assert.equal(st.backend, 'fake')
 })
 
+// ⚠ 回归：崩溃后要能从 boot.log 查到「退出/重启」痕迹。
+//   supervisor 的 logger.info 不落 boot.log，故加了 onEvent 钩子让宿主 writeDiag。
+test('SV-11 onEvent 记录 启动/退出/重启 三条关键事件', async () => {
+  const s = fakeSpawn()
+  const events = []
+  const sup = createSupervisor({
+    backends: [fakeBackend()],
+    spawn: s.spawn,
+    onEvent: line => events.push(line),
+  })
+  await sup.start()
+  assert.ok(events.some(e => /已启动 pid=1234/.test(e)), '应记录已启动')
+
+  s.fireExit(1)                               // crash → 重启
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(events.some(e => /界面退出 code=1 kind=crash/.test(e)), '应记录退出')
+  assert.ok(events.some(e => /准备重启/.test(e)), '应记录准备重启')
+})
+
+test('SV-12 onEvent 记录放弃（重启配额耗尽）', async () => {
+  const s = fakeSpawn()
+  const events = []
+  let clock = 1000
+  const sup = createSupervisor({
+    backends: [fakeBackend()],
+    spawn: s.spawn,
+    now: () => clock,
+    onEvent: line => events.push(line),
+  })
+  await sup.start()
+  for (let i = 0; i < MAX_RESTARTS + 1; i += 1) {
+    s.fireExit(1)
+    await new Promise(r => setTimeout(r, 20))
+  }
+  assert.ok(events.some(e => /放弃/.test(e)), '配额耗尽应记录放弃')
+})
+
+test('SV-13 退出码 7 时 onEvent 记录 kind=user-closed 且不重启', async () => {
+  const s = fakeSpawn()
+  const events = []
+  const sup = createSupervisor({
+    backends: [fakeBackend()],
+    spawn: s.spawn,
+    onEvent: line => events.push(line),
+  })
+  await sup.start()
+  s.fireExit(7)
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(events.some(e => /kind=user-closed/.test(e)), '应记录 user-closed')
+  assert.ok(events.some(e => /不重启/.test(e)), '应记录不重启')
+  assert.equal(s.calls.length, 1, '用户关闭不重启')
+})
+
+test('SV-14 不传 onEvent 也不报错（向后兼容）', async () => {
+  const s = fakeSpawn()
+  const sup = createSupervisor({ backends: [fakeBackend()], spawn: s.spawn })
+  const r = await sup.start()
+  assert.equal(r.ok, true)
+  s.fireExit(1)
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(s.calls.length, 2, '没有 onEvent 也应正常重启')
+})
+
 // ══ compiler ════════════════════════════════════════════
 
 test('CP-1 编译成功', async () => {

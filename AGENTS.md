@@ -21,11 +21,11 @@
 | 入口 | `lib/host.js` 的 `export function apply(ctx)` |
 | 客户端 | `client.js`（React，设置页） |
 | 原生层 | `ui-exe/*.cs` → 编译成 `build/Widget.exe` |
-| 测试 | `node tests/all.mjs` → **325 用例 / 18 文件** |
+| 测试 | `node tests/all.mjs` → **329 用例 / 19 文件** |
 | 数据目录 | `%USERPROFILE%\.dsh\dsh-status-widget\`（`DSH_HOME` 可覆盖） |
 | 分支 | `main`（有星标）/ `plain`（无星标，零依赖） |
 
-**代码规模**：`lib/` 25 文件 4944 行 ｜ `ui-exe/` 10 文件 6804 行 ｜ `client.js` 1253 行 ｜ `tests/` 18 文件 3761 行。
+**代码规模**：`lib/` 25 文件 4961 行 ｜ `ui-exe/` 10 文件 6838 行 ｜ `client.js` 1253 行 ｜ `tests/` 19 文件 3917 行。
 
 ---
 
@@ -134,12 +134,13 @@ return { ok: false, code: result.code, stdout, stderr, message }
 ```powershell
 cd "C:\Users\llyy\Downloads\插件制作\dsh-status-widget"
 
-node tests/all.mjs                 # 全部（325 用例 / 18 文件），必须全绿
+node tests/all.mjs                 # 全部（329 用例 / 19 文件），必须全绿
 node tests/diag.verify-client.mjs  # client.js 能否被 DSH 加载
 node tests/diag.apply-smoke.mjs    # host apply() 能否跑起来
+node tests/diag.restart-smoke.mjs  # 崩溃后能否自动重启（隔离）
 ```
 
-**两个 `diag.*` 不在 `all.mjs` 里**，因为它们依赖真实 DSH 服务（`workspaceRegistry` 等），沙盒里必然 `MISSING`。**不要把它们加进 CI。**
+**三个 `diag.*`（verify-client / apply-smoke / restart-smoke）不在 `all.mjs` 里**，因为它们依赖真实 DSH 服务（`workspaceRegistry` 等），沙盒里必然 `MISSING`。**不要把它们加进 CI。**
 
 `diag.apply-smoke.mjs` 会：
 - 在 `import host.js` **之前**设 `process.env.DSH_HOME` 到系统 TEMP 临时目录（**不污染真实环境**）
@@ -193,8 +194,8 @@ plugin_manager set_plugin enabled=true
 
 ```
 dsh-status-widget/
-├── lib/                       host JS（25 文件 / 4944 行）
-│   ├── host.js                1262 行  ★ 装配层，apply() 分 8 区
+├── lib/                       host JS（25 文件 / 4961 行）
+│   ├── host.js                1267 行  ★ 装配层，apply() 分 8 区
 │   ├── dsh-adapter.js          155 行  ★ DSH 依赖隔离（升级只改这个）
 │   ├── core/                  1522 行  纯函数，无副作用（7 文件）
 │   │   ├── schema.js           500 行  设置校验 + 夹取 + 迁移
@@ -217,22 +218,22 @@ dsh-status-widget/
 │   │   ├── cooldown.js                提示音冷却
 │   │   └── pending.js                 挂起请求
 │   └── ui/                     690 行  进程监督（6 文件）
-│       ├── supervisor.js       206 行  exe 生命周期
+│       ├── supervisor.js       218 行  exe 生命周期
 │       ├── compiler.js                csc 编译
 │       └── backend*.js                后端探测（ps1 / 原生）
-├── ui-exe/                    native C#（10 文件 / 6804 行）
-│   ├── Widget.cs              2684 行  主窗口，**14 区**
+├── ui-exe/                    native C#（10 文件 / 6838 行）
+│   ├── Widget.cs              3068 行  主窗口，**14 区**
 │   ├── Render.cs               925 行  纯绘制（static，**8 区**）
 │   ├── Audio.cs                642 行  WAV 缩放 + WPF MP3
 │   ├── Models.cs               626 行  JSON 解析（snapshot 契约）
 │   ├── PowerMode.cs            312 行  五模式 + 1.5s 去抖
-│   ├── Interact.cs             297 行  贴边几何 + 光标轮询
+│   ├── Interact.cs             355 行  贴边几何 + 光标轮询 + 右键菜单
 │   ├── Theme.cs                205 行  调色板 + 画笔复用
 │   ├── Backdrop.cs             170 行  Acrylic/Mica 降级链
 │   ├── Logo.cs                 131 行  base64 PNG 鲸鱼
 │   └── Fonts.cs                 55 行  字体复用 + 回退
 ├── client.js                  1253 行  设置页，**6 区**
-└── tests/                     18 文件 / 3761 行 / 325 用例
+└── tests/                     19 文件 / 3917 行 / 329 用例
 ```
 
 > 上表行数取自工作区实测（`2026-11-28`）。改动代码后请重新实测，别凭记忆填。
@@ -400,7 +401,7 @@ node tests/all.mjs
 ## 7. 提交前检查清单
 
 ```
-[ ] node tests/all.mjs            → 325 全绿，fail = 0
+[ ] node tests/all.mjs            → 329 全绿，fail = 0
 [ ] node tests/diag.verify-client.mjs → exit 0
 [ ] node tests/diag.apply-smoke.mjs   → exit 0，编译成功，无残留进程
 [ ] C# 编译 0 错误

@@ -308,6 +308,20 @@ namespace StatusWidget
                 ? args[0]
                 : ResolveDataDir();
 
+            // ── 全局 UI 异常兜底 ────────────────────────────────────────
+            // ⚠ 为什么需要：WinForms 内部消息循环（如 ToolStripManager）抛的异常
+            //   不经过我们的 try/catch，会一路冒到 Application.Run 之外，把整个
+            //   胶囊带走（2026-11-28 右键菜单 ObjectDisposedException 就是这样）。
+            //   一个内部小毛病不该让用户丢掉悬浮窗 → 记录后继续运行。
+            //   注意：只兜 UI 线程异常；Environment.Exit(7)（用户右键退出）不受影响，
+            //   因为它是显式退出，不抛异常、也不进 ThreadException。
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) =>
+            {
+                try { Log(dataDir, "[ui-exception] " + e.Exception); } catch { }
+                // 不退出：WinForms 已拦截该异常，UI 线程继续跑
+            };
+
             try
             {
                 Application.Run(new Widget(dataDir));

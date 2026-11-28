@@ -251,11 +251,31 @@ namespace StatusWidget
                 };
                 menu.Items.Add(exitItem);
 
-                // ⚠ 关闭后立刻释放：菜单每次右键都 new，不 Dispose 会持续泄漏
-                //   GDI/句柄（每个 ContextMenuStrip 含若干 ToolStripItem 与原生句柄）。
+                // ⚠ 关闭后不要立刻释放！菜单每次右键都 new，不 Dispose 会泄漏 GDI/句柄，
+                //   但**在 Closed 处理器里同步 Dispose 是致命的**：
+                //   WinForms 的 ToolStripManager.ModalMenuFilter 此刻仍把本菜单当作
+                //   active dropdown，下一次鼠标按下时 PreFilterMessage → CloseActiveDropDown
+                //   → SetVisibleCore → CreateHandle 会碰到已释放对象，抛
+                //   ObjectDisposedException，从消息循环里逃出去把整个进程带走。
+                //   （2026-11-28 12:26 真实事故：右键后进程直接消失）
+                //
+                //   正确做法：把释放推迟到当前消息处理结束之后（BeginInvoke 排到队列尾），
+                //   此时 ModalMenuFilter 已完成关闭、不再持有该菜单，释放安全，且仍然回收句柄。
                 menu.Closed += (s2, e2) =>
                 {
-                    try { menu.Dispose(); } catch { }
+                    var m = menu;
+                    try
+                    {
+                        if (owner != null && owner.IsHandleCreated)
+                            owner.BeginInvoke((Action)(() => { try { m.Dispose(); } catch { } }));
+                        else
+                            m.Dispose();
+                    }
+                    catch
+                    {
+                        // 延迟失败也不能影响主流程；极端情况下退化为立即释放
+                        try { m.Dispose(); } catch { }
+                    }
                 };
 
                 menu.Show(owner, owner.PointToClient(at));

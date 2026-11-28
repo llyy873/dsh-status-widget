@@ -139,6 +139,26 @@ test('C-12 全空 → 空闲', () => {
   assert.equal(snap.collapsed.colorKey, 'idle')
 })
 
+test('C-12b 计时只算 running，不被历史 idle 会话的旧 startedAt 撑大', () => {
+  // 历史会话：11:32 前开始、已跑完（status.js 不清 startedAt，仍留着旧值）
+  const old = doneSession('old', 'completed', NOW - 692_000)
+  // 正在跑：7:48 前开始
+  const run = runningSession('magpie', NOW - 468_000, 'magpie')
+  const snap = buildSnapshot({ records: [old, run], now: NOW })
+  assert.equal(snap.summary.running, 1)
+  assert.equal(snap.collapsed.timerMs, 468_000) // 只取 running 的
+  assert.ok(snap.collapsed.text.includes('07:48')) // 与那一行一致
+  assert.ok(!snap.collapsed.text.includes('11:32')) // 不能被历史会话撑大
+})
+
+test('C-12c 无 running（即便带旧 startedAt）→ 不显示进行中计时', () => {
+  const old = doneSession('old', 'completed', NOW - 692_000)
+  const snap = buildSnapshot({ records: [old], now: NOW })
+  assert.equal(snap.summary.running, 0)
+  assert.equal(snap.collapsed.timerMs, null)
+  assert.ok(!/\d\d:\d\d/.test(snap.collapsed.text))
+})
+
 // ── 排序与截断 ────────────────────────────────────────────
 
 test('C-13 排序：blocked 在前', () => {

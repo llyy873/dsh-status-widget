@@ -12,10 +12,11 @@
 
 | 版本 | 分支 | 收藏星标 ★ | 外部依赖 |
 | --- | --- | --- | --- |
-| 星标版 | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 可选：另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
-| **原版**（零依赖，**本分支**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ **装了就能用** |
-- **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`
-- **只想状态胶囊、不想装任何额外插件** → 用 `plain`（本分支）
+| **原版**（零依赖，**本分支**，**推荐**） | [`plain`](https://github.com/llyy873/dsh-status-widget/tree/plain) | ❌ 无 | ✅ 装了就能用，不装任何额外插件 |
+| **星标版** | [`main`](https://github.com/llyy873/dsh-status-widget) | ✅ 有 | 需另装 [`@michengai/dsh-archive-manager`](https://www.npmjs.com/package/@michengai/dsh-archive-manager) 才有 ★ |
+
+- **推荐：只想状态胶囊、不装任何额外插件** → 用 `plain`（本分支，零依赖，装了就能用）
+- **要金色 ★**（和 DSH 侧栏收藏同步）→ 用 `main`（需另装 archive-manager）
 
 > 本分支已**彻底移除**星标代码（不含任何 archive-manager 相关逻辑）。
 
@@ -120,11 +121,11 @@ DSH 设置里的一整页：
 ### 方式一：git clone（推荐）
 
 ```powershell
-# 本分支（原版，零依赖）
+# 推荐：零依赖原版（本分支 plain）
 git clone -b plain https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 
-# 或星标版（可选另装 archive-manager 才有 ★）
+# 需要金色 ★ 时用星标版（main，需另装 archive-manager）
 git clone -b main https://github.com/llyy873/dsh-status-widget.git `
   "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-status-widget"
 ```
@@ -150,7 +151,7 @@ git clone -b main https://github.com/llyy873/dsh-status-widget.git `
 | 点胶囊 | 展开列表 |
 | 点鲸鱼图标 | 收起/展开（贴边时会翻转方向） |
 | 拖动 | 移动位置（拖到边缘自动吸附） |
-| 右键 | 暂时没有菜单（计划中） |
+| 右键 | 弹出菜单：退出 |
 
 ### 贴边隐藏
 
@@ -267,7 +268,7 @@ $env:DSH_STATUS_WIDGET_DIAG = '1'
 - **单显示器**（多显示器接口已预留，未完全实现）
 - **MP3 依赖 WPF**（首次播放会加载 PresentationCore，内存 +14MB）
 - **音频格式**：WAV 走 SoundPlayer，MP3/WMA/M4A 走 WPF MediaPlayer
-- **没有右键菜单**（计划中）
+- **右键菜单**：仅「退出」
 
 ---
 

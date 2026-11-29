@@ -2,7 +2,7 @@
 
 > **接手人只需按本卡执行即可完成上架。** 代码、文档、CI、提交历史全部就绪，只差 push。
 
-**最后更新**：2026-11-28 13:34（已完成上架）
+**最后更新**：2026-11-29 13:05（v0.1.1 已发布）
 **当前状态**：✅ **已上架（Public）** —— 2026-11-28 已推送 `main` + `plain`，默认分支 `main`
 **闸门状态**：⚠️ 本目录（`C:\Users\llyy\Downloads\插件制作\dsh-status-widget`）**无 `docs/specs/`，未解锁**。
 本卡正文的 `git remote add` / `git push` 属命令执行，不受闸门限制；但只要涉及**改文件**（改版本号、改 CHANGELOG、同步 plain），
@@ -18,7 +18,7 @@
 | GitHub 用户名 | **`llyy873`**（显示名：爱摸鱼的大肥鱼） |
 | GitHub 邮箱 | `349137252+llyy873@users.noreply.github.com`（隐私邮箱，已开启） |
 | 目标仓库 | `https://github.com/llyy873/dsh-status-widget` |
-| 版本 | `0.1.0` |
+| 版本 | `0.1.1` |
 | 测试 DSH 版本 | `0.2.2-rc.5` |
 | 跟踪文件 | 101 个 |
 | 代码行数 | 12245 行（lib 5390 + ui-exe 6855） |
@@ -333,3 +333,20 @@ git push origin plain
 > **GitHub 建空仓库（不勾任何初始化）→ `git remote add` → 推 main 和 plain → 设默认分支和 topics。**
 >
 > 代码、文档、CI、Issue 模板、提交历史全部就绪，不需要再写任何东西。
+
+---
+
+## 十、v0.1.1 发布记录（2026-11-29）
+
+| 项 | 值 |
+| --- | --- |
+| 版本 | `0.1.1` |
+| Release | https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.1 （Latest） |
+| tag 指向 | `main` 提交 `33c971a`（release 提交） |
+| main HEAD | `33c971a`（release: v0.1.1） |
+| plain HEAD | `e476569`（release: v0.1.1，cherry-pick） |
+| 附件 | `dsh-status-widget-main-v0.1.1.zip`、`dsh-status-widget-plain-v0.1.1.zip` |
+| 修复 | 贴边唤出→展开→收起后胶囊贴边但不再自动隐藏（收起动画结束补布防；`ui-exe/Widget.cs` 新增 `RearmEdgeHideAfterCollapse()`） |
+| 图标 | `assets/icon-180.png`（市场卡片）；`market/index.json` 的 icon 已从 `icon.svg` 改为 PNG |
+| 市场索引 | `market/index.json` 两条目 version→0.1.1、pin→plain `e476569` / main `33c971a` |
+| 测试 | 331 用例 / 15 文件，fail 0 |

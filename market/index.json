@@ -11,7 +11,7 @@
         "zh": "把 DSH 会话状态钉在桌面角落；零依赖原版，装了就能用（Windows）",
         "en": "Pin DSH session status to a desktop corner; zero-dependency build, install and go (Windows)"
       },
-      "icon": "https://raw.githubusercontent.com/llyy873/dsh-status-widget/main/icon.svg",
+      "icon": "https://raw.githubusercontent.com/llyy873/dsh-status-widget/main/assets/icon-180.png",
       "author": "llyy873",
       "homepage": "https://github.com/llyy873/dsh-status-widget",
       "repository": { "url": "https://github.com/llyy873/dsh-status-widget" },
@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTimestamp": 1795845288,
+          "version": "0.1.1",
+          "publishTimestamp": 1795931000,
           "source": {
             "type": "git",
             "url": "https://github.com/llyy873/dsh-status-widget.git",
-            "commit": "4f5493105a7593d09a65376e8770b83615042699"
+            "commit": "e476569532c67c74c75818caea24c1c9a8a31ccb"
           },
           "engines": { "dsh": ">=0.2.2-rc.5" }
         }
@@ -40,7 +40,7 @@
         "zh": "同上，但支持金色 ★（与 DSH 侧栏收藏同步）；需另装 @michengai/dsh-archive-manager 才有 ★（Windows）",
         "en": "Same widget plus gold star synced with DSH favorites; needs @michengai/dsh-archive-manager for the star (Windows)"
       },
-      "icon": "https://raw.githubusercontent.com/llyy873/dsh-status-widget/main/icon.svg",
+      "icon": "https://raw.githubusercontent.com/llyy873/dsh-status-widget/main/assets/icon-180.png",
       "author": "llyy873",
       "homepage": "https://github.com/llyy873/dsh-status-widget/tree/main",
       "repository": { "url": "https://github.com/llyy873/dsh-status-widget" },
@@ -51,12 +51,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTimestamp": 1795845287,
+          "version": "0.1.1",
+          "publishTimestamp": 1795931000,
           "source": {
             "type": "git",
             "url": "https://github.com/llyy873/dsh-status-widget.git",
-            "commit": "4a8f8e97e888eb6ac9540149f52cdbee7fc18d19"
+            "commit": "33c971a0a0af7789fe17afc5fe26037c054fe443"
           },
           "engines": { "dsh": ">=0.2.2-rc.5" }
         }

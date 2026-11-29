@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.4] - 2026-11-30
+
+### 安全
+
+- **本地 HTTP 路由接入 DSH 宿主准入校验**：`/dsh-status-widget/{pending,ack,diag,theme,themes,settings,audio}` 每条路由先调用 `ctx.connection.requestRejection({ headers })`，未认证或跨源请求返回 401/403 直接拒绝（此前浏览器里任意网页都能直接调用，可改设置/传音频/读命令）。`connection` 服务缺失（非 dsh web 组合）时降级放行并写诊断 `routes-guarded=none`，存在时 `routes-guarded=connection`。消除 awesome-dsh-plugin 条目里「HTTP 路由未做 DSH 权限校验」的安全披露（已向该仓库提 PR 删除该句）。
+
+> 已发布到 GitHub Releases：https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.4
+
 ## [0.1.3] - 2026-11-29
 
 ### 修复

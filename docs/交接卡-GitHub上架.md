@@ -2,7 +2,7 @@
 
 > **接手人只需按本卡执行即可完成上架。** 代码、文档、CI、提交历史全部就绪，只差 push。
 
-**最后更新**：2026-11-30 00:02（v0.1.3 已发布）
+**最后更新**：2026-11-30 01:15（v0.1.4 已发布）
 **当前状态**：✅ **已上架（Public）** —— 2026-11-28 已推送 `main` + `plain`，默认分支 `main`
 **闸门状态**：⚠️ 本目录（`C:\Users\llyy\Downloads\插件制作\dsh-status-widget`）**无 `docs/specs/`，未解锁**。
 本卡正文的 `git remote add` / `git push` 属命令执行，不受闸门限制；但只要涉及**改文件**（改版本号、改 CHANGELOG、同步 plain），
@@ -18,7 +18,7 @@
 | GitHub 用户名 | **`llyy873`**（显示名：爱摸鱼的大肥鱼） |
 | GitHub 邮箱 | `349137252+llyy873@users.noreply.github.com`（隐私邮箱，已开启） |
 | 目标仓库 | `https://github.com/llyy873/dsh-status-widget` |
-| 版本 | `0.1.3` |
+| 版本 | `0.1.4` |
 | 测试 DSH 版本 | `0.2.2-rc.5` |
 | 跟踪文件 | 101 个 |
 | 代码行数 | 12245 行（lib 5390 + ui-exe 6855） |
@@ -381,4 +381,21 @@ git push origin plain
 | 附件 | `dsh-status-widget-main-v0.1.3.zip`、`dsh-status-widget-plain-v0.1.3.zip` |
 | 修复 | ① 事件自动弹出后不自动缩回（光标不在窗内时按 max(hideDelayMs,popOutCooldownMs)≈5s 缩回）；② 重启后不吸附（新增 `RedetectEdgeOnStartup()` 启动按位置重新 `DetectEdge`）（`ui-exe/Widget.cs`） |
 | 市场索引 | `market/index.json` 两条目 version→0.1.3、pin→plain `2876112` / main `8c32556` |
+| 测试 | 331 用例 / 15 文件，fail 0 |
+
+---
+
+## 十三、v0.1.4 发布记录（2026-11-30）
+
+| 项 | 值 |
+| --- | --- |
+| 版本 | `0.1.4` |
+| Release | https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.4 （Latest） |
+| tag 指向 | `main` 提交 `b6e302d`（release 提交） |
+| main HEAD | `b6e302d`（release: v0.1.4） |
+| plain HEAD | `23396aa`（release: v0.1.4，cherry-pick） |
+| 附件 | `dsh-status-widget-main-v0.1.4.zip`、`dsh-status-widget-plain-v0.1.4.zip` |
+| 安全修复 | 本地 HTTP 路由接入 DSH 宿主准入校验：每条路由先 `ctx.connection.requestRejection({headers})`，未认证/跨源返回 401/403；`connection` 缺失降级放行并记 `routes-guarded=none`（`lib/host.js` + `lib/dsh-adapter.js` 的 `getConnection`）。匿名 curl 验证由 200 → 401。 |
+| 待办 | 向 awesome-dsh-plugin 提 PR 删除条目描述里的「HTTP 路由未做 DSH 权限校验」披露句 |
+| 市场索引 | `market/index.json` 两条目 version→0.1.4、pin→plain `23396aa` / main `b6e302d` |
 | 测试 | 331 用例 / 15 文件，fail 0 |

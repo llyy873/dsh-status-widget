@@ -1,6 +1,6 @@
 {
     "name":  "dsh-status-widget",
-    "version":  "0.1.3",
+    "version":  "0.1.4",
     "description":  "桌面状态悬浮胶囊（原版·零依赖）：DSH 会话状态聚合显示在桌面小窗，点行跳转。星标版见 main 分支。",
     "license":  "MIT",
     "type":  "module",

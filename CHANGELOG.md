@@ -1,6 +1,14 @@
-﻿# 更新日志
+# 更新日志
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [0.1.1] - 2026-11-29
+
+### 修复
+
+- **贴边隐藏**：修复「贴边唤出 → 展开 → 收起」后胶囊仍贴边、但不再自动隐藏的问题。原因是收起动画期间窗口在光标下方缩小，`OnMouseLeave` 先于 `_expanded=false` 触发而被挡掉，隐藏计时器再未被布防；现于收起动画结束时补一次布防（仅当仍贴边、光标已在窗口外）。
+
+> 已发布到 GitHub Releases：https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.1
 
 ## [0.1.0] - 2026-11-28
 

@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.2] - 2026-11-29
+
+### 修复
+
+- **需处理状态不亮**：会话弹窗询问（`ask_user_question`）或审批时，胶囊没有显示橙色「需处理」。根因是 `approval/request` 与 `user-questions/request` 为 **scoped waterfall** 事件：① 按 agent 作用域过滤，profile 插件需 `{ global: true }` 才收得到；② 客户端应答后 `dsh-api-remotes` 直接 `resolve('result')` 短路后续监听器，需 `{ prepend: true }` 排到应答者之前先记录再 `next()`。两者缺一即收不到，挂起计数永远为 0。
+
+> 已发布到 GitHub Releases：https://github.com/llyy873/dsh-status-widget/releases/tag/v0.1.2
+
 ## [0.1.1] - 2026-11-29
 
 ### 修复

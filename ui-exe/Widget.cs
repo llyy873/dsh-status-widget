@@ -430,6 +430,9 @@ namespace StatusWidget
             _edgeAnimTimer.Interval = 16;
             _edgeAnimTimer.Tick += OnEdgeAnimTick;
 
+            // 启动即按还原位置重新判定吸附（否则重启后 _edgeSide=None，贴边却不隐藏）
+            RedetectEdgeOnStartup();
+
             // 图案翻转动画定时器（约 60fps）
             _logoAnimTimer = new System.Windows.Forms.Timer();
             _logoAnimTimer.Interval = 16;
@@ -2167,7 +2170,23 @@ namespace StatusWidget
             //   仍在跑，到点立刻把刚弹出的窗口又缩回去 → 用户看不到弹出。
             _edgeTimer.Stop();
             StartEdgeAnim(_snappedPos);
-            LogMsg("[edge] 事件自动弹出（冷却 " + _appearance.EdgePopOutCooldownMs + "ms）");
+
+            // ⚠ 修复「事件自动弹出后永远悬着不隐藏」：
+            //   上面停了计时器，但若此刻光标不在胶囊上，就不会再有 OnMouseLeave 来重新布防，
+            //   胶囊会一直停在吸附位置不缩回（用户看到「贴边但不隐藏」）。
+            //   故弹出后：光标不在窗内 → 按「提醒停留时长」自动缩回；在窗内 → 交给 OnMouseLeave。
+            //   停留时长取 max(hideDelayMs, popOutCooldownMs)，保证提醒能被看到（默认 5s）而非 0.6s 一闪。
+            bool cursorInside = Bounds.Contains(Cursor.Position);
+            if (!cursorInside)
+            {
+                int notice = Math.Max(Math.Max(100, _appearance.EdgeHideDelayMs),
+                                      Math.Max(1000, _appearance.EdgePopOutCooldownMs));
+                _edgeTimer.Stop();
+                _edgeTimer.Interval = notice;
+                _edgeTimer.Start();
+            }
+
+            LogMsg("[edge] 事件自动弹出（冷却 " + _appearance.EdgePopOutCooldownMs + "ms，停留=" + (cursorInside ? "随鼠标" : "自动缩回") + "）");
         }
 
         /// <summary>命中结果。</summary>
@@ -2879,6 +2898,34 @@ namespace StatusWidget
                 // 默认右上角
                 Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
                 Location = new Point(workArea.Right - Width - 24, workArea.Top + 24);
+            }
+        }
+
+        /// <summary>
+        /// 启动时按还原到的位置重新判定一次贴边吸附。
+        ///
+        /// ⚠ 根因：RestorePosition 只还原坐标、不设 _edgeSide → 重启后 _edgeSide=None，
+        ///   胶囊停在边缘却「贴边不隐藏」，要手动拖一次才恢复。
+        ///   这里启动即按位置重新 DetectEdge，命中边缘则设吸附；光标不在窗内则布防隐藏
+        ///   （与「收起后补布防」同逻辑），让重启后也能正常自动隐藏。
+        /// </summary>
+        private void RedetectEdgeOnStartup()
+        {
+            if (_appearance == null || !_appearance.EdgeEnabled) return;
+            if (_edgeSide != Interact.EdgeSide.None) return;
+            Rectangle wa = ScreenForWidget().WorkingArea;
+            Interact.EdgeSnapResult r = Interact.DetectEdge(
+                Location.X, Location.Y, Width, Height, wa, _appearance.EdgeThreshold);
+            if (r.Side == Interact.EdgeSide.None) return;
+            _edgeSide = r.Side;
+            _snappedPos = r.SuggestedPosition;
+            if (Location != _snappedPos) Location = _snappedPos;
+            LogMsg("[edge] 启动重新吸附 " + r.Side + " @" + _snappedPos.X + "," + _snappedPos.Y);
+            if (!Bounds.Contains(Cursor.Position))
+            {
+                _edgeTimer.Stop();
+                _edgeTimer.Interval = Math.Max(100, _appearance.EdgeHideDelayMs);
+                _edgeTimer.Start();
             }
         }
 

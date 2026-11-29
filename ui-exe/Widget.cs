@@ -1912,6 +1912,28 @@ namespace StatusWidget
         }
 
         /// <summary>
+        /// 收起动画结束后补一次贴边隐藏布防。
+        ///
+        /// ⚠ 根因：收起时窗口在光标下方缩小，光标会先移出窗口触发 OnMouseLeave，
+        ///   但此刻 _expanded 仍为 true（要到 _collapsePending 收尾才置 false），
+        ///   该次 leave 被 `!_expanded` 挡掉、没布防；动画结束后也不会再有 leave 事件，
+        ///   结果胶囊「贴边但不再自动隐藏」。
+        ///   这里在收起收尾、_expanded 已置 false 后补布防：仅当仍贴边、未隐藏、未拖动、
+        ///   且光标已不在窗口内时，按 EdgeHideDelayMs 启动隐藏计时器（与 OnMouseLeave 同逻辑）。
+        ///   光标仍停在胶囊上则不启动，等真正移出时由 OnMouseLeave 布防。
+        /// </summary>
+        private void RearmEdgeHideAfterCollapse()
+        {
+            if (_appearance == null || !_appearance.EdgeEnabled) return;
+            if (_edgeSide == Interact.EdgeSide.None) return;
+            if (_edgeHidden || _dragging) return;
+            if (Bounds.Contains(Cursor.Position)) return;   // 光标还在胶囊内 → 交给 OnMouseLeave
+            _edgeTimer.Stop();
+            _edgeTimer.Interval = Math.Max(100, _appearance.EdgeHideDelayMs);
+            _edgeTimer.Start();
+        }
+
+        /// <summary>
         /// 鼠标进入窗口 → 若处于隐藏状态，滑回来。
         /// </summary>
         protected override void OnMouseEnter(EventArgs e)
@@ -2501,6 +2523,8 @@ namespace StatusWidget
                     _expanded = false;
                     Render.ResetFingerprint();
                     Invalidate();
+                    // ⚠ 收起动画结束补布防贴边隐藏（否则「展开→收起」后贴边但不再隐藏）
+                    RearmEdgeHideAfterCollapse();
                 }
                 TrySwitchBackdropForAnim(false);
             }

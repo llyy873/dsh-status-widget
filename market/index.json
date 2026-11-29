@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.1",
-          "publishTimestamp": 1795931000,
+          "version": "0.1.2",
+          "publishTimestamp": 1795937000,
           "source": {
             "type": "git",
             "url": "https://github.com/llyy873/dsh-status-widget.git",
-            "commit": "e476569532c67c74c75818caea24c1c9a8a31ccb"
+            "commit": "25762d1b588df5f1cc60d2b080ef4827ee2711d1"
           },
           "engines": { "dsh": ">=0.2.2-rc.5" }
         }
@@ -51,12 +51,12 @@
       },
       "versions": [
         {
-          "version": "0.1.1",
-          "publishTimestamp": 1795931000,
+          "version": "0.1.2",
+          "publishTimestamp": 1795937000,
           "source": {
             "type": "git",
             "url": "https://github.com/llyy873/dsh-status-widget.git",
-            "commit": "33c971a0a0af7789fe17afc5fe26037c054fe443"
+            "commit": "10068cf9e60fa3964f3656636977f7bf3936a9dc"
           },
           "engines": { "dsh": ">=0.2.2-rc.5" }
         }
